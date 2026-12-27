@@ -1,4 +1,4 @@
-import { cases, receivers, landmarks, createGame, tune, selectReceiver, scan, recordSignal, decodeFragment, rotateText, candidates, identify } from './game.js';
+import { cases, receivers, landmarks, createGame, tune, selectReceiver, scan, setAntenna, rotateAntenna, captureBearing, recordSignal, decodeFragment, rotateText, candidates, identify } from './game.js';
 
 const $ = id => document.getElementById(id);
 const svgNS = 'http://www.w3.org/2000/svg';
@@ -63,6 +63,15 @@ function renderRadio() {
     $('lock-state').textContent = signal.locked ? 'CARRIER LOCKED' : signal.detected ? 'SIGNAL DETECTED' : 'SEARCHING';
     $('lock-state').classList.toggle('locked', signal.locked);
     const recorded = game.observations.find(entry => entry.receiver === game.receiver);
+    const directional = game.antenna === 'directional';
+    $('antenna-mode').textContent = directional ? 'DIRECTIONAL' : 'OMNI'; $('antenna-mode').setAttribute('aria-pressed', String(directional));
+    $('antenna-mode').disabled = game.state !== 'investigating'; $('bearing-dial').disabled = !directional || game.state !== 'investigating';
+    $('bearing-dial').value = game.bearing; $('bearing-value').textContent = String(game.bearing).padStart(3, '0') + '°';
+    $('compass-needle').setAttribute('transform', 'rotate(' + game.bearing + ' 40 40)');
+    $('bearing-hint').textContent = !directional ? 'Switch to directional to measure a bearing.' : !signal.target ? 'Lock the unknown carrier first.' : !recorded ? 'Log a signal reading first.' : signal.aligned ? 'Aligned. Record the bearing.' : 'Sweep the antenna for maximum signal.';
+    $('bearing-hint').classList.toggle('aligned', signal.target && signal.aligned);
+    $('capture-bearing').disabled = !recorded || !signal.target || !signal.aligned || game.state !== 'investigating';
+    $('capture-bearing').textContent = Number.isFinite(recorded?.bearing) ? 'Update bearing' : 'Record bearing';
     const intercept = recorded ? recorded.decoded ? 'DECRYPTED: ' + recorded.decoded : recorded.fragment ? 'ENCRYPTED: ' + recorded.fragment : 'Signal reading logged. No new fragment.' : 'Unknown carrier. Log a reading to recover an encrypted fragment.';
     $('transmission').textContent = signal.locked ? signal.target ? intercept : signal.message : signal.detected ? 'Carrier nearby. Fine tune until the receiver locks.' : 'Static. Search for peaks on the spectrum.';
     $('decode-jump').disabled = !game.observations.some(entry => entry.fragment && !entry.decoded) || game.state !== 'investigating';
@@ -83,6 +92,12 @@ function renderMap() {
         const index = receivers.findIndex(receiver => receiver.id === entry.receiver), receiver = receivers[index];
         const radius = (100 - entry.strength) / .94;
         $('signal-rings').append(svg('circle', { cx: receiver.x, cy: receiver.y, r: radius.toFixed(2), fill: 'none', stroke: colors[index], 'stroke-width': .45, 'stroke-dasharray': '1.6 1.2', opacity: .72 }));
+        if (Number.isFinite(entry.bearing)) {
+            const angle = entry.bearing * Math.PI / 180;
+            const point = value => (receiver.x + Math.sin(value) * 130) + ',' + (receiver.y - Math.cos(value) * 130);
+            $('signal-rings').append(svg('polygon', { points: receiver.x + ',' + receiver.y + ' ' + point(angle - .175) + ' ' + point(angle + .175), fill: colors[index], opacity: .08 }));
+            $('signal-rings').append(svg('line', { x1: receiver.x, y1: receiver.y, x2: receiver.x + Math.sin(angle) * 130, y2: receiver.y - Math.cos(angle) * 130, stroke: colors[index], 'stroke-width': .6, opacity: .9 }));
+        }
     }
     for (const site of landmarks) {
         const node = siteNodes.get(site.id), rating = rankings.find(entry => entry.id === site.id);
@@ -127,7 +142,8 @@ function renderEvidence() {
     if (!game.observations.length) { const empty = document.createElement('p'); empty.textContent = 'No evidence logged. Find the carrier, then switch receiver stations.'; table.append(empty); }
     for (const entry of game.observations) {
         const row = document.createElement('div'), station = document.createElement('span'), reading = document.createElement('strong');
-        row.className = 'evidence-row'; station.textContent = receivers.find(receiver => receiver.id === entry.receiver).name; reading.textContent = entry.strength + '%';
+        row.className = 'evidence-row'; station.textContent = receivers.find(receiver => receiver.id === entry.receiver).name;
+        reading.textContent = entry.strength + '%' + (Number.isFinite(entry.bearing) ? ' · ' + String(entry.bearing).padStart(3, '0') + '°' : '');
         row.append(station, reading); table.append(row);
     }
     $('case-result').hidden = game.state === 'investigating';
@@ -156,3 +172,6 @@ $('tuning').addEventListener('input', event => changeFrequency(Number(event.targ
 document.querySelectorAll('[data-step]').forEach(button => button.addEventListener('click', () => changeFrequency(game.frequency + Number(button.dataset.step))));
 $('spectrum').addEventListener('click', event => { const rect = $('spectrum').getBoundingClientRect(); changeFrequency(4 + (event.clientX - rect.left) / rect.width * 8); });
 setup(); renderSpectrum(); render();
+$('antenna-mode').addEventListener('click', () => { setAntenna(game, game.antenna === 'omni' ? 'directional' : 'omni'); renderSpectrum(); render(); });
+$('bearing-dial').addEventListener('input', event => { rotateAntenna(game, Number(event.target.value)); renderSpectrum(); render(); });
+$('capture-bearing').addEventListener('click', () => { captureBearing(game); render(); });

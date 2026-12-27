@@ -115,3 +115,16 @@ footer { max-width: 1480px; margin: auto; padding: 10px 28px 22px; display: flex
 .decoder-panel > p { margin: 5px 0 10px; color: var(--muted); font: 11px/1.4 var(--mono); }
 .decoder-panel .primary { width: 100%; }
 .fragment.encrypted span { color: var(--amber); letter-spacing: .07em; }
+.antenna-panel { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
+.antenna-panel summary { cursor: pointer; font: 10px var(--mono); color: var(--muted); letter-spacing: .06em; }
+.antenna-controls { display: grid; grid-template-columns: minmax(70px, 98px) 1fr; align-items: center; gap: 13px; margin-top: 9px; padding: 9px; background: var(--screen); border: 1px solid var(--border); border-radius: 3px; }
+.compass { display: block; width: 100%; height: auto; }
+.bearing-control { min-width: 0; }
+.bearing-top { display: flex; justify-content: space-between; align-items: center; gap: 9px; margin-bottom: 6px; }
+#bearing-value { font: 750 22px var(--mono); color: var(--amber); }
+#antenna-mode { padding: 5px 6px; font-size: 10px; }
+#antenna-mode[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); }
+#bearing-dial { width: 100%; accent-color: var(--amber); }
+#bearing-hint { display: block; font-size: 10px; letter-spacing: 0; margin-bottom: 6px; }
+#bearing-hint.aligned { color: var(--green); }
+#capture-bearing { width: 100%; padding: 6px 7px; }

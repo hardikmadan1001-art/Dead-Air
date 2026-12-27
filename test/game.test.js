@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, tune, selectReceiver, scan, recordSignal, decodeFragment, rotateText, candidates, identify, signalStrength, cases, receivers } from '../game.js';
+import { createGame, tune, selectReceiver, scan, recordSignal, decodeFragment, rotateText, candidates, identify, signalStrength, bearingAt, angleDifference, setAntenna, rotateAntenna, captureBearing, cases, receivers } from '../game.js';
 
 test('the receiver clamps tuning to its fictional frequency band', () => {
     const game = createGame();
@@ -54,4 +54,27 @@ test('rotor wraps around the alphabet and rejects wrong keys without using confi
     assert.equal(decodeFragment(game, 'north', 2), false); assert.equal(entry.decoded, null); assert.equal(game.attempts, 3);
     assert.ok(decodeFragment(game, 'north', 3)); assert.equal(entry.decoded, 'ABOVE THE STREET');
     assert.equal(decodeFragment(game, 'north', 3), false);
+});
+
+test('directional gain peaks near a source and bearings can only be captured when aligned', () => {
+    const game = createGame(); tune(game, 7.36); assert.ok(recordSignal(game));
+    const omni = scan(game).quality, bearing = Math.round(bearingAt('tower', 'north'));
+    assert.ok(setAntenna(game, 'directional'));
+    assert.ok(rotateAntenna(game, bearing + 180));
+    assert.ok(scan(game).quality < omni / 2); assert.equal(captureBearing(game), false);
+    assert.ok(rotateAntenna(game, bearing)); assert.equal(scan(game).quality, omni);
+    assert.ok(scan(game).aligned); assert.ok(captureBearing(game));
+    assert.equal(game.observations[0].bearing, bearing);
+    assert.equal(candidates(game)[0].id, 'tower');
+});
+
+test('bearings wrap at 360 degrees and contribute to case scores', () => {
+    const game = createGame(); tune(game, 7.36);
+    assert.equal(angleDifference(359, 1), 2);
+    assert.ok(rotateAntenna(game, -1)); assert.equal(game.bearing, 359);
+    for (const receiver of receivers.slice(0, 2)) {
+        selectReceiver(game, receiver.id); assert.ok(recordSignal(game));
+        setAntenna(game, 'directional'); rotateAntenna(game, bearingAt('tower', receiver.id)); assert.ok(captureBearing(game));
+    }
+    assert.ok(decodeFragment(game, 'north', 3)); assert.ok(identify(game, 'tower')); assert.equal(game.score, 465);
 });

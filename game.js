@@ -30,9 +30,23 @@ export function signalStrength(sourceId, receiverId) {
     const source = byId(landmarks, sourceId), receiver = byId(receivers, receiverId);
     return source && receiver ? Math.max(5, Math.round(100 - distance(source, receiver) * .94)) : 0;
 }
+export function bearingAt(sourceId, receiverId) {
+    const source = byId(landmarks, sourceId), receiver = byId(receivers, receiverId);
+    if (!source || !receiver) return null;
+    return (Math.atan2(source.x - receiver.x, receiver.y - source.y) * 180 / Math.PI + 360) % 360;
+}
+export function angleDifference(a, b) { return Math.abs(((a - b + 540) % 360) - 180); }
 export function createGame(caseId = 'relay') {
     const investigation = byId(cases, caseId) || cases[0];
-    return { investigation, frequency: 6, receiver: 'north', observations: [], attempts: 3, state: 'investigating', score: 0, message: investigation.brief };
+    return { investigation, frequency: 6, receiver: 'north', antenna: 'omni', bearing: 0, observations: [], attempts: 3, state: 'investigating', score: 0, message: investigation.brief };
+}
+export function setAntenna(game, mode) {
+    if (!['omni', 'directional'].includes(mode) || game.state !== 'investigating') return false;
+    game.antenna = mode; return true;
+}
+export function rotateAntenna(game, value) {
+    if (!Number.isFinite(value) || game.state !== 'investigating') return false;
+    game.bearing = ((Math.round(value) % 360) + 360) % 360; return true;
 }
 export function tune(game, value) {
     if (!Number.isFinite(value)) return false;
@@ -46,8 +60,10 @@ export function scan(game) {
     const broadcasts = [...background, { frequency: game.investigation.frequency, source: game.investigation.source, target: true }];
     const nearest = broadcasts.sort((a, b) => Math.abs(game.frequency - a.frequency) - Math.abs(game.frequency - b.frequency))[0];
     const delta = Math.abs(game.frequency - nearest.frequency), strength = signalStrength(nearest.source, game.receiver);
-    const quality = Math.max(0, Math.round(strength * (1 - delta / .25)));
-    return { quality, locked: delta <= .035, detected: delta <= .25, target: delta <= .035 && Boolean(nearest.target), message: delta <= .035 && !nearest.target ? nearest.message : null, carrier: nearest.frequency };
+    const difference = angleDifference(game.bearing, bearingAt(nearest.source, game.receiver));
+    const gain = game.antenna === 'directional' ? .25 + .75 * Math.cos(difference * Math.PI / 360) ** 2 : 1;
+    const quality = Math.max(0, Math.round(strength * gain * (1 - delta / .25))), locked = delta <= .035;
+    return { quality, locked, detected: delta <= .25, target: locked && Boolean(nearest.target), aligned: locked && game.antenna === 'directional' && difference <= 10, message: locked && !nearest.target ? nearest.message : null, carrier: nearest.frequency };
 }
 export function rotateText(text, shift) {
     return text.toUpperCase().replace(/[A-Z]/g, letter => String.fromCharCode(65 + ((letter.charCodeAt(0) - 65 + shift) % 26 + 26) % 26));
@@ -61,6 +77,13 @@ export function recordSignal(game) {
     game.observations.push({ receiver: game.receiver, strength: signalStrength(game.investigation.source, game.receiver), fragment, decoded: null });
     game.message = 'Evidence logged from ' + byId(receivers, game.receiver).name + '.'; return true;
 }
+export function captureBearing(game) {
+    const signal = scan(game), entry = game.observations.find(item => item.receiver === game.receiver);
+    if (game.state !== 'investigating' || !entry || !signal.target || !signal.aligned) { game.message = 'Log the unknown carrier, then align the directional antenna.'; return false; }
+    entry.bearing = game.bearing;
+    game.message = 'Bearing recorded: ' + String(game.bearing).padStart(3, '0') + '° at ' + byId(receivers, game.receiver).name + '.';
+    return true;
+}
 export function decodeFragment(game, receiverId, shift) {
     const entry = game.observations.find(item => item.receiver === receiverId);
     if (!entry?.fragment || entry.decoded || game.state !== 'investigating' || !Number.isInteger(shift) || shift < 0 || shift > 25) return false;
@@ -71,14 +94,16 @@ export function decodeFragment(game, receiverId, shift) {
 export function candidates(game) {
     if (!game.observations.length) return [];
     return landmarks.map(site => {
-        const error = game.observations.reduce((total, entry) => total + Math.abs(signalStrength(site.id, entry.receiver) - entry.strength), 0);
+        const strengthError = game.observations.reduce((total, entry) => total + Math.abs(signalStrength(site.id, entry.receiver) - entry.strength), 0);
+        const bearingError = game.observations.reduce((total, entry) => total + (Number.isFinite(entry.bearing) ? angleDifference(entry.bearing, bearingAt(site.id, entry.receiver)) : 0), 0);
+        const error = Math.round(strengthError + bearingError * .35);
         return { ...site, error, match: Math.max(0, Math.round(100 - error / game.observations.length * 3)) };
     }).sort((a, b) => a.error - b.error);
 }
 export function identify(game, id) {
     if (game.state !== 'investigating' || game.observations.length < 2 || !game.observations.some(entry => entry.decoded) || !byId(landmarks, id)) return false;
     if (id === game.investigation.source) {
-        game.state = 'solved'; game.score = game.attempts * 100 + game.observations.length * 50 + game.observations.filter(entry => entry.decoded).length * 25;
+        game.state = 'solved'; game.score = game.attempts * 100 + game.observations.length * 50 + game.observations.filter(entry => entry.decoded).length * 25 + game.observations.filter(entry => Number.isFinite(entry.bearing)).length * 20;
         game.message = 'Signal source confirmed at ' + byId(landmarks, id).name + '.'; return true;
     }
     game.attempts--; game.message = 'That location does not match the transmission.';
