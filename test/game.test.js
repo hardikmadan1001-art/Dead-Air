@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, caseCode, parseCaseCode, evidenceRequirements, measuredStrength, tune, selectReceiver, scan, recordSignal, decodeFragment, rotateText, encodeMessage, decodePreview, candidates, compareEvidence, toggleSuspect, setNotes, identify, signalStrength, bearingAt, angleDifference, setAntenna, rotateAntenna, captureBearing, saveInvestigation, restoreInvestigation, cases, receivers } from '../game.js';
+import { createGame, caseCode, parseCaseCode, evidenceRequirements, measuredStrength, tune, selectReceiver, scan, seekCarrier, bookmarkCarrier, jumpBookmark, removeBookmark, recordSignal, decodeFragment, rotateText, encodeMessage, decodePreview, candidates, compareEvidence, toggleSuspect, setNotes, identify, signalStrength, bearingAt, angleDifference, setAntenna, rotateAntenna, captureBearing, saveInvestigation, restoreInvestigation, cases, receivers } from '../game.js';
 
 test('the receiver clamps tuning to its fictional frequency band', () => {
     const game = createGame();
@@ -173,4 +173,26 @@ test('private local case notes and ruled-out locations survive a saved case', ()
     assert.deepEqual(restored.ruledOut, ['beacon']); assert.equal(restored.notes, game.notes);
     assert.equal(restoreInvestigation({ ...snapshot, ruledOut: ['beacon', 'beacon'] }), null);
     assert.ok(setNotes(game, 'x'.repeat(600))); assert.equal(game.notes.length, 500);
+});
+
+test('seek finds the next carrier in either direction and wraps the fictional band', () => {
+    const game = createGame();
+    assert.ok(seekCarrier(game, 1)); assert.equal(game.frequency, 7.36); assert.ok(scan(game).target);
+    assert.ok(seekCarrier(game, 1)); assert.equal(game.frequency, 8.44);
+    assert.ok(seekCarrier(game, 1)); assert.equal(game.frequency, 10.66);
+    assert.ok(seekCarrier(game, 1)); assert.equal(game.frequency, 4.76);
+    assert.ok(seekCarrier(game, -1)); assert.equal(game.frequency, 10.66);
+    assert.equal(seekCarrier(game, 0), false);
+});
+
+test('carrier memory saves only locked frequencies and restores them without duplicates', () => {
+    const game = createGame(); assert.equal(bookmarkCarrier(game), false);
+    tune(game, 7.34); assert.ok(bookmarkCarrier(game)); assert.equal(bookmarkCarrier(game), false);
+    assert.deepEqual(game.bookmarks, [7.36]);
+    seekCarrier(game, 1); assert.ok(bookmarkCarrier(game)); assert.deepEqual(game.bookmarks, [7.36, 8.44]);
+    const restored = restoreInvestigation(saveInvestigation(game)); assert.deepEqual(restored.bookmarks, game.bookmarks);
+    assert.ok(jumpBookmark(restored, 7.36)); assert.equal(restored.frequency, 7.36);
+    assert.ok(removeBookmark(restored, 7.36)); assert.deepEqual(restored.bookmarks, [8.44]);
+    assert.equal(jumpBookmark(restored, 7.36), false);
+    assert.equal(restoreInvestigation({ ...saveInvestigation(game), bookmarks: [4.99] }), null);
 });

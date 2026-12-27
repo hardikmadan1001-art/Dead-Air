@@ -1,4 +1,4 @@
-import { cases, receivers, landmarks, createGame, caseCode, parseCaseCode, evidenceRequirements, tune, selectReceiver, scan, setAntenna, rotateAntenna, captureBearing, recordSignal, decodeFragment, decodePreview, morseCodes, candidates, compareEvidence, toggleSuspect, setNotes, identify, saveInvestigation, restoreInvestigation } from './game.js';
+import { cases, receivers, landmarks, createGame, caseCode, parseCaseCode, evidenceRequirements, tune, selectReceiver, scan, seekCarrier, bookmarkCarrier, jumpBookmark, removeBookmark, setAntenna, rotateAntenna, captureBearing, recordSignal, decodeFragment, decodePreview, morseCodes, candidates, compareEvidence, toggleSuspect, setNotes, identify, saveInvestigation, restoreInvestigation } from './game.js';
 
 const $ = id => document.getElementById(id);
 const svgNS = 'http://www.w3.org/2000/svg';
@@ -76,6 +76,24 @@ function changeReceiver(id) {
 function changeFrequency(value) {
     if (game.state !== 'investigating') return;
     tune(game, value); render();
+}
+function renderMemories() {
+    const state = scan(game), list = $('memory-list'), markers = $('memory-markers'); list.replaceChildren(); markers.replaceChildren();
+    const saved = game.bookmarks.includes(state.carrier);
+    $('save-carrier').textContent = state.locked && saved ? 'Carrier saved' : 'Save carrier';
+    $('save-carrier').disabled = !state.locked || saved || game.state !== 'investigating';
+    $('seek-down').disabled = $('seek-up').disabled = game.state !== 'investigating';
+    if (!game.bookmarks.length) { const empty = document.createElement('small'); empty.textContent = 'No saved carriers'; list.append(empty); }
+    for (const frequency of game.bookmarks) {
+        const chip = document.createElement('div'), recall = document.createElement('button'), remove = document.createElement('button');
+        chip.className = 'memory-chip'; recall.textContent = frequency.toFixed(2); recall.setAttribute('aria-label', 'Recall ' + frequency.toFixed(2) + ' MHz');
+        recall.disabled = game.state !== 'investigating'; recall.addEventListener('click', () => { jumpBookmark(game, frequency); render(); });
+        remove.textContent = '×'; remove.setAttribute('aria-label', 'Remove ' + frequency.toFixed(2) + ' MHz bookmark');
+        remove.addEventListener('click', () => { removeBookmark(game, frequency); render(); });
+        chip.append(recall, remove); list.append(chip);
+        const x = (frequency - 4) / 8 * 720;
+        markers.append(svg('line', { x1: x, x2: x, y1: 0, y2: 142, stroke: '#d6ac68', 'stroke-width': 1.5, 'stroke-dasharray': '4 5', opacity: .5 }));
+    }
 }
 function renderRadio() {
     const signal = scan(game), position = (game.frequency - 4) / 8 * 720;
@@ -236,7 +254,7 @@ function render() {
     $('case-select').value = game.investigation.id; $('case-title').textContent = game.investigation.title; $('brief').textContent = game.investigation.brief;
     $('attempts').textContent = String(game.attempts).padStart(2, '0'); $('status-tag').textContent = game.state === 'investigating' ? 'OPEN CASE' : 'CASE CLOSED';
     $('case-state').textContent = game.state === 'solved' ? 'SOLVED' : game.state === 'failed' ? 'UNSOLVED' : 'IN PROGRESS'; $('message').textContent = game.message;
-    persistCase(); renderRadio(); renderMap(); renderEvidence(); renderSuspects(); renderArchive();
+    persistCase(); renderRadio(); renderMemories(); renderMap(); renderEvidence(); renderSuspects(); renderArchive();
 }
 function setCase(next) {
     game = next; selectedSite = null; decoderReceiver = null; answer = '';
@@ -278,3 +296,6 @@ $('bearing-dial').addEventListener('input', event => { rotateAntenna(game, Numbe
 $('capture-bearing').addEventListener('click', () => { captureBearing(game); render(); });
 $('rule-out').addEventListener('click', () => { toggleSuspect(game, selectedSite); render(); });
 $('case-notes').addEventListener('input', event => { setNotes(game, event.target.value); $('note-count').textContent = game.notes.length + ' / 500'; persistCase(); });
+$('seek-down').addEventListener('click', () => { seekCarrier(game, -1); render(); });
+$('seek-up').addEventListener('click', () => { seekCarrier(game, 1); render(); });
+$('save-carrier').addEventListener('click', () => { bookmarkCarrier(game); render(); });

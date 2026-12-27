@@ -55,7 +55,7 @@ function generatedInvestigation(seed) {
 }
 export function createGame(caseId = 'relay', seed = Date.now() >>> 0) {
     const investigation = caseId === 'generated' ? generatedInvestigation(seed) : byId(cases, caseId) || cases[0];
-    return { investigation, frequency: 6, receiver: 'north', antenna: 'omni', bearing: 0, observations: [], ruledOut: [], notes: '', attempts: 3, state: 'investigating', score: 0, message: investigation.brief };
+    return { investigation, frequency: 6, receiver: 'north', antenna: 'omni', bearing: 0, observations: [], bookmarks: [], ruledOut: [], notes: '', attempts: 3, state: 'investigating', score: 0, message: investigation.brief };
 }
 export function evidenceRequirements(game) { return game.investigation.id === 'generated' ? { readings: 3, decoded: 2 } : { readings: 2, decoded: 1 }; }
 export function measuredStrength(game, receiverId) {
@@ -85,6 +85,27 @@ export function scan(game) {
     const gain = game.antenna === 'directional' ? .25 + .75 * Math.cos(difference * Math.PI / 360) ** 2 : 1;
     const quality = Math.max(0, Math.round(strength * gain * (1 - delta / .25))), locked = delta <= .035;
     return { quality, locked, detected: delta <= .25, target: locked && Boolean(nearest.target), aligned: locked && game.antenna === 'directional' && difference <= 10, message: locked && !nearest.target ? nearest.message : null, carrier: nearest.frequency };
+}
+function carrierFrequencies(game) { return [...background.map(signal => signal.frequency), game.investigation.frequency].sort((a, b) => a - b); }
+export function seekCarrier(game, direction) {
+    if (game.state !== 'investigating' || ![-1, 1].includes(direction)) return false;
+    const frequencies = carrierFrequencies(game);
+    const next = direction === 1 ? frequencies.find(value => value > game.frequency + .035) ?? frequencies[0] : [...frequencies].reverse().find(value => value < game.frequency - .035) ?? frequencies.at(-1);
+    tune(game, next); game.message = 'Seek locked on ' + game.frequency.toFixed(2) + ' MHz.'; return true;
+}
+export function bookmarkCarrier(game) {
+    const signal = scan(game);
+    if (game.state !== 'investigating' || !signal.locked || game.bookmarks.includes(signal.carrier)) return false;
+    game.bookmarks.push(signal.carrier); game.bookmarks.sort((a, b) => a - b);
+    game.message = 'Carrier saved in receiver memory.'; return true;
+}
+export function jumpBookmark(game, frequency) {
+    if (game.state !== 'investigating' || !game.bookmarks.includes(frequency)) return false;
+    tune(game, frequency); game.message = 'Recalled ' + frequency.toFixed(2) + ' MHz from memory.'; return true;
+}
+export function removeBookmark(game, frequency) {
+    if (!game.bookmarks.includes(frequency)) return false;
+    game.bookmarks = game.bookmarks.filter(value => value !== frequency); game.message = 'Carrier removed from memory.'; return true;
 }
 export function rotateText(text, shift) {
     return text.toUpperCase().replace(/[A-Z]/g, letter => String.fromCharCode(65 + ((letter.charCodeAt(0) - 65 + shift) % 26 + 26) % 26));
@@ -194,7 +215,7 @@ export function saveInvestigation(game) {
     return {
         version: 1, caseId: game.investigation.id, seed: game.investigation.seed ?? null, frequency: game.frequency, receiver: game.receiver, antenna: game.antenna, bearing: game.bearing,
         observations: game.observations.map(entry => ({ receiver: entry.receiver, decoded: Boolean(entry.decoded), bearing: Number.isFinite(entry.bearing) ? entry.bearing : null })),
-        ruledOut: [...game.ruledOut], notes: game.notes, attempts: game.attempts, state: game.state
+        bookmarks: [...game.bookmarks], ruledOut: [...game.ruledOut], notes: game.notes, attempts: game.attempts, state: game.state
     };
 }
 export function restoreInvestigation(saved) {
@@ -217,6 +238,9 @@ export function restoreInvestigation(saved) {
             if (!captureBearing(game)) return null;
         }
     }
+    const bookmarks = saved.bookmarks ?? [];
+    if (!Array.isArray(bookmarks) || new Set(bookmarks).size !== bookmarks.length || !bookmarks.every(value => carrierFrequencies(game).includes(value))) return null;
+    game.bookmarks = [...bookmarks].sort((a, b) => a - b);
     const excluded = saved.ruledOut ?? [];
     if (!Array.isArray(excluded) || new Set(excluded).size !== excluded.length || !excluded.every(id => byId(landmarks, id))) return null;
     game.ruledOut = [...excluded];
