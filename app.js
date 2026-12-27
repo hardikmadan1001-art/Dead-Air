@@ -352,12 +352,14 @@ $('guide-action').addEventListener('click', () => {
 function render() {
     const seed = game.investigation.id === 'generated' ? game.investigation.seed : progress.generated?.seed;
     $('challenge-code').textContent = Number.isInteger(seed) ? caseCode(seed) : 'NO CASE CODE';
+    $('copy-code').disabled = !Number.isInteger(seed);
     $('case-select').value = game.investigation.id; $('case-title').textContent = game.investigation.title; $('brief').textContent = game.investigation.brief;
     $('attempts').textContent = String(game.attempts).padStart(2, '0'); $('status-tag').textContent = game.state === 'investigating' ? 'OPEN CASE' : 'CASE CLOSED';
     $('case-state').textContent = game.state === 'solved' ? 'SOLVED' : game.state === 'failed' ? 'UNSOLVED' : 'IN PROGRESS'; $('message').textContent = game.message;
     persistCase(); renderRadio(); renderMemories(); renderMap(); renderEvidence(); renderSuspects(); renderArchive(); renderGuide();
 }
 function setCase(next) {
+    $('include-notes').checked = false;
     game = next; selectedSite = null; decoderReceiver = null; answer = '';
     const discovered = game.observations.some(entry => entry.decoded);
     rotor = game.investigation.cipherType === 'columns' ? discovered ? game.investigation.cipherWidth : 2 : discovered ? game.investigation.cipherShift || 0 : 0;
@@ -410,4 +412,17 @@ $('download-report').addEventListener('click', () => {
     link.download = 'dead-air-' + (game.investigation.id === 'generated' ? caseCode(game.investigation.seed) : game.investigation.id) + '-report.txt';
     document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
     game.message = 'Field report downloaded locally.'; render();
+});
+$('copy-code').addEventListener('click', async () => {
+    const seed = game.investigation.id === 'generated' ? game.investigation.seed : progress.generated?.seed;
+    if (!Number.isInteger(seed)) return;
+    const code = caseCode(seed);
+    try { await navigator.clipboard.writeText(code); $('code-status').textContent = 'Case code ' + code + ' copied.'; }
+    catch { const input = $('case-code-input'); input.value = code; input.focus(); input.select(); $('code-status').textContent = 'Case code selected. Copy it from the input.'; }
+});
+$('download-report').addEventListener('click', () => { $('include-notes').checked = false; });
+window.addEventListener('keydown', event => {
+    if (game.state !== 'investigating' || event.ctrlKey || event.metaKey || event.altKey || event.repeat || event.target.closest?.('input, textarea, select, [contenteditable]')) return;
+    if (event.key === '[' || event.key === ']') { event.preventDefault(); seekCarrier(game, event.key === '[' ? -1 : 1); render(); }
+    else if (event.key.toLowerCase() === 'm') { event.preventDefault(); bookmarkCarrier(game); render(); }
 });
