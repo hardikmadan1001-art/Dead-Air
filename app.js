@@ -1,4 +1,4 @@
-import { cases, receivers, landmarks, createGame, caseCode, parseCaseCode, evidenceRequirements, tune, selectReceiver, scan, seekCarrier, bookmarkCarrier, jumpBookmark, removeBookmark, setAntenna, rotateAntenna, captureBearing, recordSignal, decodeFragment, decodePreview, morseCodes, morsePulses, candidates, compareEvidence, toggleSuspect, setNotes, identify, saveInvestigation, restoreInvestigation } from './game.js';
+import { cases, receivers, landmarks, createGame, caseCode, parseCaseCode, evidenceRequirements, caseProgress, tune, selectReceiver, scan, seekCarrier, bookmarkCarrier, jumpBookmark, removeBookmark, setAntenna, rotateAntenna, captureBearing, recordSignal, decodeFragment, decodePreview, morseCodes, morsePulses, candidates, compareEvidence, toggleSuspect, setNotes, identify, saveInvestigation, restoreInvestigation } from './game.js';
 
 const $ = id => document.getElementById(id);
 const svgNS = 'http://www.w3.org/2000/svg';
@@ -282,13 +282,45 @@ function renderArchive() {
         button.addEventListener('click', () => chooseCase(investigation.id)); list.append(button);
     }
 }
+const guideActions = {
+    tune: ['Find an unknown carrier on the spectrum. Seek or fine-tune until it locks.', 'Tune radio'],
+    log: ['The unknown transmission is locked. Log a reading from this receiver.', 'Log reading'],
+    switch: ['Switch to an antenna that has not been logged yet.', 'Switch antenna'],
+    decode: ['Open the decoder and unlock enough fragments to verify the message.', 'Open decoder'],
+    identify: ['Compare the candidate locations, then confirm the matching source.', 'Inspect map'],
+    archive: ['Case solved. Your result is saved in the investigation archive.', 'View archive'],
+    retry: ['Confirmations exhausted. Restart the case to investigate again.', 'Restart case']
+};
+function renderGuide() {
+    const progress = caseProgress(game), active = { tune: 'signal', log: 'readings', switch: 'readings', decode: 'decoded', identify: 'confirmed' }[progress.next];
+    for (const [key, done] of Object.entries(progress.steps)) {
+        const step = $('guide-' + key); step.classList.toggle('done', done); step.classList.toggle('current', active === key);
+        if (active === key) step.setAttribute('aria-current', 'step'); else step.removeAttribute('aria-current');
+    }
+    $('guide-readings-count').textContent = progress.readings + '/' + progress.required.readings;
+    $('guide-decoded-count').textContent = progress.decoded + '/' + progress.required.decoded;
+    $('guide-description').textContent = guideActions[progress.next][0]; $('guide-action').textContent = guideActions[progress.next][1];
+}
+function jumpTo(id) { const element = $(id); element.scrollIntoView({ behavior: 'smooth', block: 'center' }); element.focus({ preventScroll: true }); }
+$('guide-action').addEventListener('click', () => {
+    const next = caseProgress(game).next;
+    if (next === 'tune') jumpTo('tuning');
+    else if (next === 'log') jumpTo('record');
+    else if (next === 'switch') {
+        const receiver = receivers.find(item => !game.observations.some(entry => entry.receiver === item.id));
+        if (receiver) changeReceiver(receiver.id); jumpTo(scan(game).target ? 'record' : 'tuning');
+    } else if (next === 'decode') jumpTo('decoder-select');
+    else if (next === 'identify') jumpTo('city');
+    else if (next === 'archive') $('archive-list').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    else if (next === 'retry') jumpTo('reset-case');
+});
 function render() {
     const seed = game.investigation.id === 'generated' ? game.investigation.seed : progress.generated?.seed;
     $('challenge-code').textContent = Number.isInteger(seed) ? caseCode(seed) : 'NO CASE CODE';
     $('case-select').value = game.investigation.id; $('case-title').textContent = game.investigation.title; $('brief').textContent = game.investigation.brief;
     $('attempts').textContent = String(game.attempts).padStart(2, '0'); $('status-tag').textContent = game.state === 'investigating' ? 'OPEN CASE' : 'CASE CLOSED';
     $('case-state').textContent = game.state === 'solved' ? 'SOLVED' : game.state === 'failed' ? 'UNSOLVED' : 'IN PROGRESS'; $('message').textContent = game.message;
-    persistCase(); renderRadio(); renderMemories(); renderMap(); renderEvidence(); renderSuspects(); renderArchive();
+    persistCase(); renderRadio(); renderMemories(); renderMap(); renderEvidence(); renderSuspects(); renderArchive(); renderGuide();
 }
 function setCase(next) {
     game = next; selectedSite = null; decoderReceiver = null; answer = '';

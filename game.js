@@ -273,3 +273,16 @@ export function restoreInvestigation(saved) {
     } else game.message = 'Investigation resumed from local storage.';
     return game;
 }
+
+export function caseProgress(game) {
+    const required = evidenceRequirements(game), signal = scan(game), readings = game.observations.length, decoded = game.observations.filter(entry => entry.decoded).length;
+    const steps = { signal: readings > 0 || signal.target, readings: readings >= required.readings, decoded: decoded >= required.decoded, confirmed: game.state === 'solved' };
+    let next = 'identify';
+    if (game.state === 'solved') next = 'archive';
+    else if (game.state === 'failed') next = 'retry';
+    else if (!steps.readings) {
+        if (game.observations.some(entry => entry.receiver === game.receiver)) next = 'switch';
+        else next = signal.target ? 'log' : 'tune';
+    } else if (!steps.decoded) next = 'decode';
+    return { steps, next, readings, decoded, required };
+}

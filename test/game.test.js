@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, caseCode, parseCaseCode, evidenceRequirements, measuredStrength, tune, selectReceiver, scan, seekCarrier, bookmarkCarrier, jumpBookmark, removeBookmark, recordSignal, decodeFragment, rotateText, encodeMessage, decodePreview, morsePulses, candidates, compareEvidence, toggleSuspect, setNotes, identify, signalStrength, bearingAt, angleDifference, setAntenna, rotateAntenna, captureBearing, saveInvestigation, restoreInvestigation, cases, receivers } from '../game.js';
+import { createGame, caseCode, parseCaseCode, evidenceRequirements, caseProgress, measuredStrength, tune, selectReceiver, scan, seekCarrier, bookmarkCarrier, jumpBookmark, removeBookmark, recordSignal, decodeFragment, rotateText, encodeMessage, decodePreview, morsePulses, candidates, compareEvidence, toggleSuspect, setNotes, identify, signalStrength, bearingAt, angleDifference, setAntenna, rotateAntenna, captureBearing, saveInvestigation, restoreInvestigation, cases, receivers } from '../game.js';
 
 test('the receiver clamps tuning to its fictional frequency band', () => {
     const game = createGame();
@@ -203,4 +203,15 @@ test('Morse replay uses standard dot, dash, letter and word spacing', () => {
     assert.deepEqual(pulses.map(pulse => pulse.on), [true, false, true, false, true, false, true, false, true]);
     assert.equal(pulses[5].label, 'LETTER GAP'); assert.equal(pulses[7].label, 'WORD GAP');
     assert.deepEqual(morsePulses('invalid'), []); assert.deepEqual(morsePulses(''), []);
+});
+
+test('workflow guide responds to real tuning, evidence, decoding and confirmation', () => {
+    const game = createGame(); assert.equal(caseProgress(game).next, 'tune');
+    tune(game, 7.36); assert.equal(caseProgress(game).next, 'log');
+    recordSignal(game); assert.equal(caseProgress(game).next, 'switch');
+    selectReceiver(game, 'east'); assert.equal(caseProgress(game).next, 'log');
+    recordSignal(game); assert.equal(caseProgress(game).next, 'decode');
+    decodeFragment(game, 'north', 3); assert.equal(caseProgress(game).next, 'identify');
+    identify(game, 'tower'); assert.equal(caseProgress(game).next, 'archive');
+    assert.ok(Object.values(caseProgress(game).steps).every(Boolean));
 });
