@@ -1,4 +1,4 @@
-import { cases, receivers, landmarks, createGame, caseCode, parseCaseCode, evidenceRequirements, tune, selectReceiver, scan, setAntenna, rotateAntenna, captureBearing, recordSignal, decodeFragment, decodePreview, morseCodes, candidates, identify, saveInvestigation, restoreInvestigation } from './game.js';
+import { cases, receivers, landmarks, createGame, caseCode, parseCaseCode, evidenceRequirements, tune, selectReceiver, scan, setAntenna, rotateAntenna, captureBearing, recordSignal, decodeFragment, decodePreview, morseCodes, candidates, compareEvidence, toggleSuspect, setNotes, identify, saveInvestigation, restoreInvestigation } from './game.js';
 
 const $ = id => document.getElementById(id);
 const svgNS = 'http://www.w3.org/2000/svg';
@@ -124,6 +124,7 @@ function renderMap() {
     }
     for (const site of landmarks) {
         const node = siteNodes.get(site.id), rating = rankings.find(entry => entry.id === site.id);
+        node.classList.toggle('excluded', game.ruledOut.includes(site.id));
         node.classList.toggle('selected', selectedSite === site.id); node.classList.toggle('likely', Boolean(rating && rating.match >= 90));
         node.setAttribute('aria-pressed', String(selectedSite === site.id));
     }
@@ -131,8 +132,38 @@ function renderMap() {
     const required = evidenceRequirements(game), decoded = game.observations.filter(entry => entry.decoded).length;
     const enough = game.observations.length >= required.readings && decoded >= required.decoded;
     $('map-confidence').textContent = game.investigation.id === 'generated' ? 'CALIBRATION ±3%' : 'FICTIONAL NETWORK';
-    $('site-fit').textContent = !enough ? game.observations.length + '/' + required.readings + ' receiver readings · ' + decoded + '/' + required.decoded + ' decoded clues required.' : match ? match.match + '% approximate match · ' + match.error + ' reading difference' : 'Select a marked location to compare it with your evidence.';
-    $('confirm-source').disabled = !selectedSite || !enough || game.state !== 'investigating';
+    const excluded = selectedSite && game.ruledOut.includes(selectedSite);
+    $('site-fit').textContent = excluded ? 'Ruled out. Restore this location before confirming.' : !enough ? game.observations.length + '/' + required.readings + ' receiver readings · ' + decoded + '/' + required.decoded + ' decoded clues required.' : match ? match.match + '% approximate match · ' + match.error + ' reading difference' : 'Select a marked location to compare it with your evidence.';
+    $('confirm-source').disabled = !selectedSite || !enough || Boolean(excluded) || game.state !== 'investigating';
+    $('rule-out').textContent = excluded ? 'Restore candidate' : 'Rule out location';
+    $('rule-out').disabled = !selectedSite || game.state !== 'investigating';
+}
+function renderSuspects() {
+    const ranked = candidates(game), list = $('suspect-list'); list.replaceChildren();
+    for (const site of ranked.length ? ranked : landmarks) {
+        const button = document.createElement('button'); button.className = 'suspect-row';
+        const excluded = game.ruledOut.includes(site.id), label = document.createElement('span'), fit = document.createElement('strong');
+        button.setAttribute('aria-pressed', String(site.id === selectedSite)); button.classList.toggle('excluded', excluded);
+        label.textContent = site.name; fit.textContent = excluded ? 'RULED OUT' : Number.isFinite(site.match) ? site.match + '%' : 'NO DATA';
+        button.append(label, fit); button.addEventListener('click', () => { selectedSite = site.id; render(); }); list.append(button);
+    }
+    const details = compareEvidence(game, selectedSite), comparison = $('comparison-list'); comparison.replaceChildren();
+    $('comparison-title').textContent = landmarks.find(site => site.id === selectedSite)?.name || 'Select a candidate';
+    if (!details.length) { const empty = document.createElement('p'); empty.textContent = 'Select a candidate and log a measurement to compare it.'; comparison.append(empty); }
+    else {
+        const header = document.createElement('div'); header.className = 'comparison-row table-head';
+        for (const text of ['RECEIVER', 'LOGGED', 'EXPECTED', 'DIFF.']) { const span = document.createElement('span'); span.textContent = text; header.append(span); }
+        comparison.append(header);
+        for (const entry of details) {
+            const row = document.createElement('div'); row.className = 'comparison-row';
+            for (const text of [receivers.find(receiver => receiver.id === entry.receiver).name, entry.measured + '%', entry.predicted + '%', (entry.difference > 0 ? '+' : '') + entry.difference + '%' + (entry.bearingDifference === null ? '' : ' · ' + entry.bearingDifference + '°')]) {
+                const span = document.createElement('span'); span.textContent = text; row.append(span);
+            }
+            comparison.append(row);
+        }
+    }
+    if ($('case-notes').value !== game.notes) $('case-notes').value = game.notes;
+    $('note-count').textContent = game.notes.length + ' / 500';
 }
 function renderDecoder() {
     const entries = game.observations.filter(entry => entry.fragment), select = $('decoder-select');
@@ -205,7 +236,7 @@ function render() {
     $('case-select').value = game.investigation.id; $('case-title').textContent = game.investigation.title; $('brief').textContent = game.investigation.brief;
     $('attempts').textContent = String(game.attempts).padStart(2, '0'); $('status-tag').textContent = game.state === 'investigating' ? 'OPEN CASE' : 'CASE CLOSED';
     $('case-state').textContent = game.state === 'solved' ? 'SOLVED' : game.state === 'failed' ? 'UNSOLVED' : 'IN PROGRESS'; $('message').textContent = game.message;
-    persistCase(); renderRadio(); renderMap(); renderEvidence(); renderArchive();
+    persistCase(); renderRadio(); renderMap(); renderEvidence(); renderSuspects(); renderArchive();
 }
 function setCase(next) {
     game = next; selectedSite = null; decoderReceiver = null; answer = '';
@@ -245,3 +276,5 @@ setup(); renderSpectrum(); render();
 $('antenna-mode').addEventListener('click', () => { setAntenna(game, game.antenna === 'omni' ? 'directional' : 'omni'); renderSpectrum(); render(); });
 $('bearing-dial').addEventListener('input', event => { rotateAntenna(game, Number(event.target.value)); renderSpectrum(); render(); });
 $('capture-bearing').addEventListener('click', () => { captureBearing(game); render(); });
+$('rule-out').addEventListener('click', () => { toggleSuspect(game, selectedSite); render(); });
+$('case-notes').addEventListener('input', event => { setNotes(game, event.target.value); $('note-count').textContent = game.notes.length + ' / 500'; persistCase(); });

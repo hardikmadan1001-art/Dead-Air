@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, caseCode, parseCaseCode, evidenceRequirements, measuredStrength, tune, selectReceiver, scan, recordSignal, decodeFragment, rotateText, encodeMessage, decodePreview, candidates, identify, signalStrength, bearingAt, angleDifference, setAntenna, rotateAntenna, captureBearing, saveInvestigation, restoreInvestigation, cases, receivers } from '../game.js';
+import { createGame, caseCode, parseCaseCode, evidenceRequirements, measuredStrength, tune, selectReceiver, scan, recordSignal, decodeFragment, rotateText, encodeMessage, decodePreview, candidates, compareEvidence, toggleSuspect, setNotes, identify, signalStrength, bearingAt, angleDifference, setAntenna, rotateAntenna, captureBearing, saveInvestigation, restoreInvestigation, cases, receivers } from '../game.js';
 
 test('the receiver clamps tuning to its fictional frequency band', () => {
     const game = createGame();
@@ -45,7 +45,9 @@ test('every case is solvable by recording and decoding evidence from different a
 
 test('wrong guesses consume attempts and close the case after three errors', () => {
     const game = createGame(); tune(game, 7.36); recordSignal(game); selectReceiver(game, 'east'); recordSignal(game); decodeFragment(game, 'north', 3);
-    for (let i = 0; i < 3; i++) assert.equal(identify(game, 'beacon'), false);
+    assert.equal(identify(game, 'beacon'), false); assert.equal(game.attempts, 2);
+    assert.equal(identify(game, 'beacon'), false); assert.equal(game.attempts, 2);
+    for (const id of ['archive', 'depot']) assert.equal(identify(game, id), false);
     assert.equal(game.attempts, 0); assert.equal(game.state, 'failed');
     assert.equal(identify(game, 'tower'), false);
 });
@@ -152,4 +154,23 @@ test('generated cases require three measurements and two decoded fragments', () 
     const restored = restoreInvestigation(JSON.parse(JSON.stringify(saveInvestigation(game))));
     assert.deepEqual(restored.investigation, investigation); assert.equal(restored.score, game.score); assert.equal(restored.state, 'solved');
     assert.deepEqual(restored.observations, game.observations);
+});
+
+test('suspect comparison exposes individual receiver differences and allows reversible elimination', () => {
+    const game = createGame(); tune(game, 7.36); recordSignal(game); decodeFragment(game, 'north', 3); selectReceiver(game, 'east'); recordSignal(game);
+    assert.ok(compareEvidence(game, 'tower').every(entry => entry.difference === 0));
+    assert.ok(compareEvidence(game, 'beacon').some(entry => entry.difference !== 0));
+    assert.ok(toggleSuspect(game, 'tower')); assert.ok(game.ruledOut.includes('tower'));
+    assert.notEqual(candidates(game)[0].id, 'tower'); assert.equal(identify(game, 'tower'), false); assert.equal(game.attempts, 3);
+    assert.ok(toggleSuspect(game, 'tower')); assert.equal(candidates(game)[0].id, 'tower');
+    assert.ok(identify(game, 'tower'));
+});
+
+test('private local case notes and ruled-out locations survive a saved case', () => {
+    const game = createGame(); assert.ok(toggleSuspect(game, 'beacon'));
+    assert.ok(setNotes(game, 'North reading suggests inland.')); const snapshot = saveInvestigation(game);
+    const restored = restoreInvestigation(snapshot);
+    assert.deepEqual(restored.ruledOut, ['beacon']); assert.equal(restored.notes, game.notes);
+    assert.equal(restoreInvestigation({ ...snapshot, ruledOut: ['beacon', 'beacon'] }), null);
+    assert.ok(setNotes(game, 'x'.repeat(600))); assert.equal(game.notes.length, 500);
 });

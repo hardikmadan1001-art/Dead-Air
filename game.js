@@ -55,7 +55,7 @@ function generatedInvestigation(seed) {
 }
 export function createGame(caseId = 'relay', seed = Date.now() >>> 0) {
     const investigation = caseId === 'generated' ? generatedInvestigation(seed) : byId(cases, caseId) || cases[0];
-    return { investigation, frequency: 6, receiver: 'north', antenna: 'omni', bearing: 0, observations: [], attempts: 3, state: 'investigating', score: 0, message: investigation.brief };
+    return { investigation, frequency: 6, receiver: 'north', antenna: 'omni', bearing: 0, observations: [], ruledOut: [], notes: '', attempts: 3, state: 'investigating', score: 0, message: investigation.brief };
 }
 export function evidenceRequirements(game) { return game.investigation.id === 'generated' ? { readings: 3, decoded: 2 } : { readings: 2, decoded: 1 }; }
 export function measuredStrength(game, receiverId) {
@@ -146,23 +146,46 @@ export function decodeFragment(game, receiverId, key) {
     entry.decoded = preview;
     game.message = 'Fragment decrypted. Add it to your investigation.'; return true;
 }
+export function compareEvidence(game, siteId) {
+    if (!byId(landmarks, siteId)) return [];
+    return game.observations.map(entry => {
+        const predicted = signalStrength(siteId, entry.receiver);
+        return { receiver: entry.receiver, measured: entry.strength, predicted, difference: entry.strength - predicted,
+            bearingDifference: Number.isFinite(entry.bearing) ? Math.round(angleDifference(entry.bearing, bearingAt(siteId, entry.receiver))) : null };
+    });
+}
 export function candidates(game) {
     if (!game.observations.length) return [];
     return landmarks.map(site => {
-        const strengthError = game.observations.reduce((total, entry) => total + Math.abs(signalStrength(site.id, entry.receiver) - entry.strength), 0);
-        const bearingError = game.observations.reduce((total, entry) => total + (Number.isFinite(entry.bearing) ? angleDifference(entry.bearing, bearingAt(site.id, entry.receiver)) : 0), 0);
+        const comparison = compareEvidence(game, site.id);
+        const strengthError = comparison.reduce((total, entry) => total + Math.abs(entry.difference), 0);
+        const bearingError = comparison.reduce((total, entry) => total + (entry.bearingDifference ?? 0), 0);
         const error = Math.round(strengthError + bearingError * .35);
-        return { ...site, error, match: Math.max(0, Math.round(100 - error / game.observations.length * 3)) };
-    }).sort((a, b) => a.error - b.error);
+        return { ...site, error, match: Math.max(0, Math.round(100 - error / game.observations.length * 3)), excluded: game.ruledOut.includes(site.id) };
+    }).sort((a, b) => Number(a.excluded) - Number(b.excluded) || a.error - b.error);
+}
+export function toggleSuspect(game, id) {
+    if (game.state !== 'investigating' || !byId(landmarks, id)) return false;
+    if (game.ruledOut.includes(id)) {
+        game.ruledOut = game.ruledOut.filter(site => site !== id);
+        game.message = byId(landmarks, id).name + ' restored to the suspect list.';
+    } else {
+        game.ruledOut.push(id); game.message = byId(landmarks, id).name + ' ruled out by investigator.';
+    }
+    return true;
+}
+export function setNotes(game, text) {
+    if (typeof text !== 'string') return false;
+    game.notes = text.slice(0, 500); return true;
 }
 export function identify(game, id) {
     const required = evidenceRequirements(game);
-    if (game.state !== 'investigating' || game.observations.length < required.readings || game.observations.filter(entry => entry.decoded).length < required.decoded || !byId(landmarks, id)) return false;
+    if (game.state !== 'investigating' || game.observations.length < required.readings || game.observations.filter(entry => entry.decoded).length < required.decoded || !byId(landmarks, id) || game.ruledOut.includes(id)) return false;
     if (id === game.investigation.source) {
         game.state = 'solved'; game.score = game.attempts * 100 + game.observations.length * 50 + game.observations.filter(entry => entry.decoded).length * 25 + game.observations.filter(entry => Number.isFinite(entry.bearing)).length * 20;
         game.message = 'Signal source confirmed at ' + byId(landmarks, id).name + '.'; return true;
     }
-    game.attempts--; game.message = 'That location does not match the transmission.';
+    game.attempts--; game.ruledOut.push(id); game.message = 'That location does not match the transmission. It has been ruled out.';
     if (!game.attempts) { game.state = 'failed'; game.message = 'Investigation closed. The source was ' + byId(landmarks, game.investigation.source).name + '.'; }
     return false;
 }
@@ -171,7 +194,7 @@ export function saveInvestigation(game) {
     return {
         version: 1, caseId: game.investigation.id, seed: game.investigation.seed ?? null, frequency: game.frequency, receiver: game.receiver, antenna: game.antenna, bearing: game.bearing,
         observations: game.observations.map(entry => ({ receiver: entry.receiver, decoded: Boolean(entry.decoded), bearing: Number.isFinite(entry.bearing) ? entry.bearing : null })),
-        attempts: game.attempts, state: game.state
+        ruledOut: [...game.ruledOut], notes: game.notes, attempts: game.attempts, state: game.state
     };
 }
 export function restoreInvestigation(saved) {
@@ -194,6 +217,10 @@ export function restoreInvestigation(saved) {
             if (!captureBearing(game)) return null;
         }
     }
+    const excluded = saved.ruledOut ?? [];
+    if (!Array.isArray(excluded) || new Set(excluded).size !== excluded.length || !excluded.every(id => byId(landmarks, id))) return null;
+    game.ruledOut = [...excluded];
+    if (!setNotes(game, saved.notes ?? '')) return null;
     game.attempts = saved.attempts;
     tune(game, saved.frequency); selectReceiver(game, saved.receiver); setAntenna(game, saved.antenna); rotateAntenna(game, saved.bearing);
     if (saved.state === 'solved') {
