@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, caseCode, parseCaseCode, evidenceRequirements, measuredStrength, tune, selectReceiver, scan, seekCarrier, bookmarkCarrier, jumpBookmark, removeBookmark, recordSignal, decodeFragment, rotateText, encodeMessage, decodePreview, candidates, compareEvidence, toggleSuspect, setNotes, identify, signalStrength, bearingAt, angleDifference, setAntenna, rotateAntenna, captureBearing, saveInvestigation, restoreInvestigation, cases, receivers } from '../game.js';
+import { createGame, caseCode, parseCaseCode, evidenceRequirements, measuredStrength, tune, selectReceiver, scan, seekCarrier, bookmarkCarrier, jumpBookmark, removeBookmark, recordSignal, decodeFragment, rotateText, encodeMessage, decodePreview, morsePulses, candidates, compareEvidence, toggleSuspect, setNotes, identify, signalStrength, bearingAt, angleDifference, setAntenna, rotateAntenna, captureBearing, saveInvestigation, restoreInvestigation, cases, receivers } from '../game.js';
 
 test('the receiver clamps tuning to its fictional frequency band', () => {
     const game = createGame();
@@ -195,4 +195,12 @@ test('carrier memory saves only locked frequencies and restores them without dup
     assert.ok(removeBookmark(restored, 7.36)); assert.deepEqual(restored.bookmarks, [8.44]);
     assert.equal(jumpBookmark(restored, 7.36), false);
     assert.equal(restoreInvestigation({ ...saveInvestigation(game), bookmarks: [4.99] }), null);
+});
+
+test('Morse replay uses standard dot, dash, letter and word spacing', () => {
+    const pulses = morsePulses('... - / .');
+    assert.deepEqual(pulses.map(pulse => pulse.units), [1, 1, 1, 1, 1, 3, 3, 7, 1]);
+    assert.deepEqual(pulses.map(pulse => pulse.on), [true, false, true, false, true, false, true, false, true]);
+    assert.equal(pulses[5].label, 'LETTER GAP'); assert.equal(pulses[7].label, 'WORD GAP');
+    assert.deepEqual(morsePulses('invalid'), []); assert.deepEqual(morsePulses(''), []);
 });

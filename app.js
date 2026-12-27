@@ -1,4 +1,4 @@
-import { cases, receivers, landmarks, createGame, caseCode, parseCaseCode, evidenceRequirements, tune, selectReceiver, scan, seekCarrier, bookmarkCarrier, jumpBookmark, removeBookmark, setAntenna, rotateAntenna, captureBearing, recordSignal, decodeFragment, decodePreview, morseCodes, candidates, compareEvidence, toggleSuspect, setNotes, identify, saveInvestigation, restoreInvestigation } from './game.js';
+import { cases, receivers, landmarks, createGame, caseCode, parseCaseCode, evidenceRequirements, tune, selectReceiver, scan, seekCarrier, bookmarkCarrier, jumpBookmark, removeBookmark, setAntenna, rotateAntenna, captureBearing, recordSignal, decodeFragment, decodePreview, morseCodes, morsePulses, candidates, compareEvidence, toggleSuspect, setNotes, identify, saveInvestigation, restoreInvestigation } from './game.js';
 
 const $ = id => document.getElementById(id);
 const svgNS = 'http://www.w3.org/2000/svg';
@@ -183,6 +183,39 @@ function renderSuspects() {
     if ($('case-notes').value !== game.notes) $('case-notes').value = game.notes;
     $('note-count').textContent = game.notes.length + ' / 500';
 }
+let pulsePlayback = null, pulseFrame = 0;
+function pulseKey(entry) { return game.investigation.id + ':' + (game.investigation.seed ?? '-') + ':' + entry.receiver + ':' + entry.fragment; }
+function stopPulseReplay(completed = false) {
+    if (pulseFrame) cancelAnimationFrame(pulseFrame);
+    pulseFrame = 0; pulsePlayback = null;
+    $('morse-led').classList.remove('lit'); $('morse-play').textContent = 'Replay signal'; $('morse-rate').disabled = false;
+    $('morse-pulse-label').textContent = completed ? 'END OF FRAGMENT' : 'READY'; $('morse-progress').style.width = completed ? '100%' : '0%';
+}
+function updateMorsePlayer(entry, morse) {
+    const available = morse && Boolean(entry?.fragment);
+    $('morse-player').hidden = !available;
+    if (pulsePlayback && (!available || pulsePlayback.key !== pulseKey(entry))) stopPulseReplay();
+    $('morse-play').disabled = !available;
+}
+function pulseFrameStep(time) {
+    if (!pulsePlayback) return;
+    if (pulsePlayback.start === null) pulsePlayback.start = time;
+    const elapsed = time - pulsePlayback.start, pulse = pulsePlayback.timeline.find(item => elapsed < item.end);
+    if (!pulse) { stopPulseReplay(true); return; }
+    $('morse-led').classList.toggle('lit', pulse.on); $('morse-pulse-label').textContent = pulse.label;
+    $('morse-progress').style.width = Math.min(100, elapsed / pulsePlayback.total * 100) + '%';
+    pulseFrame = requestAnimationFrame(pulseFrameStep);
+}
+function togglePulseReplay() {
+    if (pulsePlayback) { stopPulseReplay(); return; }
+    const entry = game.observations.find(item => item.receiver === decoderReceiver);
+    if (game.investigation.cipherType !== 'morse' || !entry?.fragment) return;
+    let total = 0; const unit = Number($('morse-rate').value), pulses = morsePulses(entry.fragment);
+    if (!pulses.length) return;
+    const timeline = pulses.map(pulse => ({ ...pulse, end: total += pulse.units * unit }));
+    pulsePlayback = { key: pulseKey(entry), timeline, start: null, total };
+    $('morse-play').textContent = 'Stop replay'; $('morse-rate').disabled = true; pulseFrame = requestAnimationFrame(pulseFrameStep);
+}
 function renderDecoder() {
     const entries = game.observations.filter(entry => entry.fragment), select = $('decoder-select');
     if (!entries.some(entry => entry.receiver === decoderReceiver)) decoderReceiver = entries.find(entry => !entry.decoded)?.receiver || entries[0]?.receiver || null;
@@ -194,6 +227,7 @@ function renderDecoder() {
     if (!entries.length) { const option = document.createElement('option'); option.textContent = 'No fragments received'; select.append(option); }
     if (decoderReceiver) select.value = decoderReceiver;
     const entry = entries.find(item => item.receiver === decoderReceiver), morse = game.investigation.cipherType === 'morse', columns = game.investigation.cipherType === 'columns';
+    updateMorsePlayer(entry, morse);
     const inactive = !entry || Boolean(entry.decoded) || game.state !== 'investigating';
     $('decoder-kind').textContent = morse ? 'MORSE / TRANSLATE' : columns ? 'COLUMN CIPHER / REASSEMBLE' : 'ALPHABET ROTOR / DECODE';
     $('decoder-title').textContent = morse ? 'Morse translator' : columns ? 'Column reassembler' : 'Message decoder';
@@ -299,3 +333,5 @@ $('case-notes').addEventListener('input', event => { setNotes(game, event.target
 $('seek-down').addEventListener('click', () => { seekCarrier(game, -1); render(); });
 $('seek-up').addEventListener('click', () => { seekCarrier(game, 1); render(); });
 $('save-carrier').addEventListener('click', () => { bookmarkCarrier(game); render(); });
+$('morse-play').addEventListener('click', togglePulseReplay);
+document.addEventListener('visibilitychange', () => { if (document.hidden && pulsePlayback) stopPulseReplay(); });

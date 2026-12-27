@@ -112,6 +112,23 @@ export function rotateText(text, shift) {
 }
 export const morseCodes = ['.-', '-...', '-.-.', '-..', '.', '..-.', '--.', '....', '..', '.---', '-.-', '.-..', '--', '-.', '---', '.--.', '--.-', '.-.', '...', '-', '..-', '...-', '.--', '-..-', '-.--', '--..'];
 const normalize = text => String(text).trim().replace(/\s+/g, ' ').toUpperCase();
+export function morsePulses(text) {
+    if (typeof text !== 'string' || !text.trim()) return [];
+    const words = text.trim().split(/\s*\/\s*/).map(word => word.split(/\s+/));
+    if (words.some(word => word.some(letter => !/^[.-]{1,5}$/.test(letter)))) return [];
+    const pulses = [];
+    for (const [wordIndex, word] of words.entries()) {
+        for (const [letterIndex, letter] of word.entries()) {
+            for (const [index, symbol] of [...letter].entries()) {
+                pulses.push({ on: true, units: symbol === '.' ? 1 : 3, label: symbol === '.' ? 'DOT' : 'DASH' });
+                if (index < letter.length - 1) pulses.push({ on: false, units: 1, label: 'SYMBOL GAP' });
+            }
+            if (letterIndex < word.length - 1) pulses.push({ on: false, units: 3, label: 'LETTER GAP' });
+        }
+        if (wordIndex < words.length - 1) pulses.push({ on: false, units: 7, label: 'WORD GAP' });
+    }
+    return pulses;
+}
 export function encodeMessage(investigation, text) {
     const plain = normalize(text);
     if (investigation.cipherType === 'morse') return plain.split(' ').map(word => [...word].map(letter => morseCodes[letter.charCodeAt(0) - 65]).join(' ')).join(' / ');

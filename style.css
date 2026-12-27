@@ -184,3 +184,14 @@ footer { max-width: 1480px; margin: auto; padding: 10px 28px 22px; display: flex
 .memory-chip button { font: 700 11px var(--mono); padding: 5px 7px; background: transparent; border: 0; color: var(--amber); }
 .memory-chip button + button { border-left: 1px solid #53664e; color: var(--muted); padding: 5px 6px; }
 .memory-chip button:not(:disabled):hover { background: #344236; }
+.morse-player { border: 1px solid var(--border); padding: 10px; margin-top: 9px; background: #152017; }
+.pulse-status { display: flex; align-items: center; gap: 10px; }
+#morse-led { width: 15px; height: 15px; border: 1px solid #7a704d; border-radius: 50%; background: #453a25; }
+#morse-led.lit { background: var(--amber); box-shadow: 0 0 9px #dfb37270; }
+.pulse-status small, .pulse-status strong { display: block; }
+.pulse-status strong { font: 700 11px var(--mono); color: var(--amber); }
+.pulse-track { height: 4px; background: #344236; margin: 9px 0; }
+#morse-progress { height: 100%; width: 0%; background: var(--amber); }
+.pulse-controls { display: flex; align-items: center; justify-content: space-between; gap: 7px; }
+.pulse-controls label { display: flex; align-items: center; gap: 6px; }
+#morse-rate { padding: 5px 6px; border: 1px solid var(--border); background: #202b26; font: 11px var(--mono); border-radius: 3px; }
