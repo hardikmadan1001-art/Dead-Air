@@ -110,3 +110,39 @@ export function identify(game, id) {
     if (!game.attempts) { game.state = 'failed'; game.message = 'Investigation closed. The source was ' + byId(landmarks, game.investigation.source).name + '.'; }
     return false;
 }
+
+export function saveInvestigation(game) {
+    return {
+        version: 1, caseId: game.investigation.id, frequency: game.frequency, receiver: game.receiver, antenna: game.antenna, bearing: game.bearing,
+        observations: game.observations.map(entry => ({ receiver: entry.receiver, decoded: Boolean(entry.decoded), bearing: Number.isFinite(entry.bearing) ? entry.bearing : null })),
+        attempts: game.attempts, state: game.state
+    };
+}
+export function restoreInvestigation(saved) {
+    if (saved?.version !== 1 || !byId(cases, saved.caseId) || !byId(receivers, saved.receiver) || !['omni', 'directional'].includes(saved.antenna)) return null;
+    if (!Number.isFinite(saved.frequency) || saved.frequency < 4 || saved.frequency > 12 || !Number.isInteger(saved.bearing) || saved.bearing < 0 || saved.bearing > 359) return null;
+    if (!['investigating', 'solved', 'failed'].includes(saved.state) || !Number.isInteger(saved.attempts) || saved.attempts < 0 || saved.attempts > 3 || (saved.state === 'failed') !== (saved.attempts === 0)) return null;
+    if (!Array.isArray(saved.observations) || saved.observations.length > receivers.length) return null;
+    const game = createGame(saved.caseId), seen = new Set();
+    tune(game, game.investigation.frequency);
+    for (const entry of saved.observations) {
+        if (!byId(receivers, entry?.receiver) || seen.has(entry.receiver) || typeof entry.decoded !== 'boolean') return null;
+        if (entry.bearing !== null && (!Number.isInteger(entry.bearing) || entry.bearing < 0 || entry.bearing > 359)) return null;
+        seen.add(entry.receiver); selectReceiver(game, entry.receiver);
+        if (!recordSignal(game)) return null;
+        if (entry.decoded && !decodeFragment(game, entry.receiver, game.investigation.cipherShift)) return null;
+        if (entry.bearing !== null) {
+            setAntenna(game, 'directional'); rotateAntenna(game, entry.bearing);
+            if (!captureBearing(game)) return null;
+        }
+    }
+    game.attempts = saved.attempts;
+    tune(game, saved.frequency); selectReceiver(game, saved.receiver); setAntenna(game, saved.antenna); rotateAntenna(game, saved.bearing);
+    if (saved.state === 'solved') {
+        if (!identify(game, game.investigation.source)) return null;
+    } else if (saved.state === 'failed') {
+        if (game.observations.length < 2 || !game.observations.some(entry => entry.decoded)) return null;
+        game.state = 'failed'; game.message = 'Investigation closed. The source was ' + byId(landmarks, game.investigation.source).name + '.';
+    } else game.message = 'Investigation resumed from local storage.';
+    return game;
+}

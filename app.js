@@ -1,9 +1,30 @@
-import { cases, receivers, landmarks, createGame, tune, selectReceiver, scan, setAntenna, rotateAntenna, captureBearing, recordSignal, decodeFragment, rotateText, candidates, identify } from './game.js';
+import { cases, receivers, landmarks, createGame, tune, selectReceiver, scan, setAntenna, rotateAntenna, captureBearing, recordSignal, decodeFragment, rotateText, candidates, identify, saveInvestigation, restoreInvestigation } from './game.js';
 
 const $ = id => document.getElementById(id);
 const svgNS = 'http://www.w3.org/2000/svg';
 const colors = ['#d6ac68', '#8cc7aa', '#a8a6d1', '#d28f76'];
+const progress = {}, records = {};
 let game = createGame(), selectedSite = null, decoderReceiver = null, rotor = 0;
+try {
+    const saved = JSON.parse(localStorage.getItem('dead-air-session-v1') || '{}');
+    for (const investigation of cases) {
+        const restored = restoreInvestigation(saved.progress?.[investigation.id]);
+        if (restored) progress[investigation.id] = saveInvestigation(restored);
+        const best = saved.records?.[investigation.id];
+        if (Number.isInteger(best) && best > 0 && best <= 655) records[investigation.id] = best;
+    }
+    if (progress[saved.active]) game = restoreInvestigation(progress[saved.active]) || game;
+    if (game.observations.some(entry => entry.decoded)) rotor = game.investigation.cipherShift;
+} catch {}
+function persistCase() {
+    const id = game.investigation.id;
+    progress[id] = saveInvestigation(game);
+    if (game.state === 'solved') records[id] = Math.max(records[id] || 0, game.score);
+    try {
+        localStorage.setItem('dead-air-session-v1', JSON.stringify({ active: id, progress, records }));
+        $('save-status').textContent = 'LOCAL SAVE ACTIVE';
+    } catch { $('save-status').textContent = 'SESSION ONLY'; }
+}
 const receiverButtons = new Map(), siteNodes = new Map(), receiverNodes = new Map();
 function svg(tag, attributes = {}, label = '') {
     const node = document.createElementNS(svgNS, tag);
@@ -150,14 +171,36 @@ function renderEvidence() {
     $('result-title').textContent = game.state === 'solved' ? 'Source confirmed.' : 'Investigation closed.';
     $('result-detail').textContent = game.state === 'solved' ? game.score + ' points · ' + game.observations.length + ' receiver readings · ' + game.attempts + ' confirmations left' : game.message;
 }
+function renderArchive() {
+    const list = $('archive-list'); list.replaceChildren();
+    $('archive-count').textContent = Object.keys(records).length + ' / ' + cases.length + ' SOLVED';
+    for (const [index, investigation] of cases.entries()) {
+        const saved = progress[investigation.id], button = document.createElement('button'); button.className = 'archive-row';
+        button.setAttribute('aria-pressed', String(investigation.id === game.investigation.id));
+        const number = document.createElement('small'), label = document.createElement('div'), name = document.createElement('strong'), detail = document.createElement('small'), best = document.createElement('b');
+        number.textContent = String(index + 1).padStart(2, '0'); name.textContent = investigation.title;
+        detail.textContent = saved?.state === 'solved' ? 'CASE SOLVED' : saved?.state === 'failed' ? 'UNSOLVED / REPLAY' : saved?.observations.length ? saved.observations.length + (saved.observations.length === 1 ? ' reading logged' : ' readings logged') : 'No evidence logged';
+        best.textContent = records[investigation.id] ? records[investigation.id] + ' PTS' : '—';
+        label.append(name, detail); button.append(number, label, best);
+        button.addEventListener('click', () => chooseCase(investigation.id)); list.append(button);
+    }
+}
 function render() {
     $('case-select').value = game.investigation.id; $('case-title').textContent = game.investigation.title; $('brief').textContent = game.investigation.brief;
     $('attempts').textContent = String(game.attempts).padStart(2, '0'); $('status-tag').textContent = game.state === 'investigating' ? 'OPEN CASE' : 'CASE CLOSED';
     $('case-state').textContent = game.state === 'solved' ? 'SOLVED' : game.state === 'failed' ? 'UNSOLVED' : 'IN PROGRESS'; $('message').textContent = game.message;
-    renderRadio(); renderMap(); renderEvidence();
+    persistCase(); renderRadio(); renderMap(); renderEvidence(); renderArchive();
 }
-function resetCase(id = game.investigation.id) { game = createGame(id); selectedSite = null; decoderReceiver = null; rotor = 0; renderSpectrum(); render(); }
-$('case-select').addEventListener('change', event => resetCase(event.target.value));
+function setCase(next) {
+    game = next; selectedSite = null; decoderReceiver = null; rotor = game.observations.some(entry => entry.decoded) ? game.investigation.cipherShift : 0;
+    renderSpectrum(); render();
+}
+function resetCase(id = game.investigation.id) { setCase(createGame(id)); }
+function chooseCase(id) {
+    if (id === game.investigation.id) return;
+    setCase(restoreInvestigation(progress[id]) || createGame(id));
+}
+$('case-select').addEventListener('change', event => chooseCase(event.target.value));
 $('reset-case').addEventListener('click', () => resetCase());
 $('record').addEventListener('click', () => {
     if (recordSignal(game) && game.observations.at(-1).fragment) decoderReceiver = game.receiver;

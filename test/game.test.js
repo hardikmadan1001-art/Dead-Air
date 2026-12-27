@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, tune, selectReceiver, scan, recordSignal, decodeFragment, rotateText, candidates, identify, signalStrength, bearingAt, angleDifference, setAntenna, rotateAntenna, captureBearing, cases, receivers } from '../game.js';
+import { createGame, tune, selectReceiver, scan, recordSignal, decodeFragment, rotateText, candidates, identify, signalStrength, bearingAt, angleDifference, setAntenna, rotateAntenna, captureBearing, saveInvestigation, restoreInvestigation, cases, receivers } from '../game.js';
 
 test('the receiver clamps tuning to its fictional frequency band', () => {
     const game = createGame();
@@ -77,4 +77,30 @@ test('bearings wrap at 360 degrees and contribute to case scores', () => {
         setAntenna(game, 'directional'); rotateAntenna(game, bearingAt('tower', receiver.id)); assert.ok(captureBearing(game));
     }
     assert.ok(decodeFragment(game, 'north', 3)); assert.ok(identify(game, 'tower')); assert.equal(game.score, 465);
+});
+
+test('saved investigation restores tuning, decoded clues, antenna and evidence', () => {
+    const game = createGame('midnight'); tune(game, 9.18); recordSignal(game); decodeFragment(game, 'north', 7);
+    setAntenna(game, 'directional'); rotateAntenna(game, bearingAt('cinema', 'north')); captureBearing(game);
+    selectReceiver(game, 'west'); recordSignal(game); tune(game, 9.1);
+    const snapshot = JSON.parse(JSON.stringify(saveInvestigation(game))), restored = restoreInvestigation(snapshot);
+    assert.ok(restored); assert.deepEqual(saveInvestigation(restored), snapshot);
+    assert.equal(restored.observations[0].decoded, game.observations[0].decoded);
+    assert.equal(restored.observations[0].strength, game.observations[0].strength);
+});
+
+test('completed case scores restore from actual evidence rather than stored score claims', () => {
+    const game = createGame(); tune(game, 7.36); recordSignal(game); decodeFragment(game, 'north', 3); selectReceiver(game, 'east'); recordSignal(game);
+    assert.ok(identify(game, 'tower')); const snapshot = saveInvestigation(game);
+    const restored = restoreInvestigation({ ...snapshot, score: 99999 });
+    assert.equal(restored.state, 'solved'); assert.equal(restored.score, game.score);
+    assert.equal(restoreInvestigation({ ...snapshot, observations: [] }), null);
+});
+
+test('malformed receiver and bearing data cannot introduce invalid evidence', () => {
+    const game = createGame(); tune(game, 7.36); recordSignal(game); const snapshot = saveInvestigation(game);
+    assert.equal(restoreInvestigation(null), null);
+    assert.equal(restoreInvestigation({ ...snapshot, observations: [snapshot.observations[0], snapshot.observations[0]] }), null);
+    assert.equal(restoreInvestigation({ ...snapshot, observations: [{ receiver: 'north', decoded: false, bearing: 300 }] }), null);
+    assert.equal(restoreInvestigation({ ...snapshot, attempts: 5 }), null);
 });

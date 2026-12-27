@@ -128,3 +128,15 @@ footer { max-width: 1480px; margin: auto; padding: 10px 28px 22px; display: flex
 #bearing-hint { display: block; font-size: 10px; letter-spacing: 0; margin-bottom: 6px; }
 #bearing-hint.aligned { color: var(--green); }
 #capture-bearing { width: 100%; padding: 6px 7px; }
+.archive { grid-column: 1/-1; }
+.archive-status { display: flex; align-items: center; gap: 9px; }
+.archive-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; padding: 14px 18px; }
+.archive-row { display: grid; grid-template-columns: 25px 1fr auto; gap: 9px; align-items: center; text-align: left; min-width: 0; padding: 11px; border: 1px solid var(--border); border-radius: 3px; background: #1a241d; }
+.archive-row[aria-pressed="true"] { border-color: var(--amber); background: #29362b; }
+.archive-row > small { color: var(--amber); font-size: 12px; }
+.archive-row strong, .archive-row small { display: block; }
+.archive-row strong { font-size: 12px; }
+.archive-row div small { font-size: 9px; letter-spacing: 0; margin-top: 3px; }
+.archive-row b { color: var(--green); font: 700 11px var(--mono); white-space: nowrap; }
+@media (max-width: 850px) { .archive-list { grid-template-columns: 1fr; } }
+@media (max-width: 480px) { .archive-status { flex-direction: column; align-items: flex-end; gap: 3px; } }
