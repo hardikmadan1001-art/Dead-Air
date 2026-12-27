@@ -1,0 +1,128 @@
+import { cases, receivers, landmarks, createGame, tune, selectReceiver, scan, recordSignal, candidates, identify } from './game.js';
+
+const $ = id => document.getElementById(id);
+const svgNS = 'http://www.w3.org/2000/svg';
+const colors = ['#d6ac68', '#8cc7aa', '#a8a6d1', '#d28f76'];
+let game = createGame(), selectedSite = null;
+const receiverButtons = new Map(), siteNodes = new Map(), receiverNodes = new Map();
+function svg(tag, attributes = {}, label = '') {
+    const node = document.createElementNS(svgNS, tag);
+    for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+    if (label) node.textContent = label;
+    return node;
+}
+function activate(node, action) {
+    node.addEventListener('click', action);
+    node.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); action(); }
+    });
+}
+function setup() {
+    for (const investigation of cases) {
+        const option = document.createElement('option'); option.value = investigation.id; option.textContent = investigation.title; $('case-select').append(option);
+    }
+    for (const [index, receiver] of receivers.entries()) {
+        const button = document.createElement('button'); button.className = 'receiver-button';
+        const indicator = document.createElement('i'); indicator.style.background = colors[index];
+        const label = document.createElement('span'); label.textContent = receiver.name;
+        button.append(indicator, label); button.addEventListener('click', () => changeReceiver(receiver.id));
+        $('receiver-list').append(button); receiverButtons.set(receiver.id, button);
+        const node = svg('g', { class: 'receiver-point', role: 'button', tabindex: 0, transform: 'translate(' + receiver.x + ' ' + receiver.y + ')', 'aria-label': 'Use ' + receiver.name });
+        node.append(svg('circle', { class: 'receiver-halo', r: 3.4 }), svg('path', { d: 'M0 -2.5L2.4 2H-2.4Z', stroke: colors[index], fill: '#1d2623', 'stroke-width': .6 }), svg('text', { class: 'receiver-label', y: -4.2, 'text-anchor': 'middle' }, receiver.id.toUpperCase()));
+        activate(node, () => changeReceiver(receiver.id)); $('map-receivers').append(node); receiverNodes.set(receiver.id, node);
+    }
+    for (const site of landmarks) {
+        const node = svg('g', { class: 'site-point', role: 'button', tabindex: 0, transform: 'translate(' + site.x + ' ' + site.y + ')', 'aria-label': site.name });
+        node.append(svg('circle', { class: 'site-halo', r: 3.2 }), svg('circle', { class: 'site-core', r: 1.5 }), svg('text', { class: 'site-label', y: -3.5, 'text-anchor': 'middle' }, site.name));
+        activate(node, () => { selectedSite = site.id; render(); }); $('map-sites').append(node); siteNodes.set(site.id, node);
+    }
+}
+function renderSpectrum() {
+    let path = '';
+    for (let i = 0; i <= 320; i++) {
+        const frequency = 4 + i / 40, quality = scan({ ...game, frequency }).quality;
+        const noise = (Math.sin(i * 2.87) + Math.cos(i * 1.79)) * 1.4 + 3;
+        path += (i ? 'L' : 'M') + (i / 320 * 720).toFixed(1) + ' ' + (132 - quality * 1.14 - noise).toFixed(1);
+    }
+    $('spectrum-line').setAttribute('d', path);
+}
+function changeReceiver(id) {
+    if (game.state !== 'investigating') return;
+    selectReceiver(game, id); renderSpectrum(); render();
+}
+function changeFrequency(value) {
+    if (game.state !== 'investigating') return;
+    tune(game, value); render();
+}
+function renderRadio() {
+    const signal = scan(game), position = (game.frequency - 4) / 8 * 720;
+    $('frequency').textContent = game.frequency.toFixed(2); $('tuning').value = game.frequency;
+    $('signal-value').textContent = String(signal.quality).padStart(2, '0') + '%'; $('signal-fill').style.width = signal.quality + '%';
+    $('frequency-marker').setAttribute('x1', position); $('frequency-marker').setAttribute('x2', position);
+    $('marker-dot').setAttribute('cx', position); $('marker-dot').setAttribute('cy', 132 - signal.quality * 1.14 - 3);
+    $('lock-state').textContent = signal.locked ? 'CARRIER LOCKED' : signal.detected ? 'SIGNAL DETECTED' : 'SEARCHING';
+    $('lock-state').classList.toggle('locked', signal.locked);
+    const recorded = game.observations.find(entry => entry.receiver === game.receiver);
+    $('transmission').textContent = signal.locked ? signal.target ? recorded ? 'FRAGMENT: ' + recorded.fragment : 'Unknown carrier. Log a reading to recover the transmission fragment.' : signal.message : signal.detected ? 'Carrier nearby. Fine tune until the receiver locks.' : 'Static. Search for peaks on the spectrum.';
+    $('record').disabled = !signal.target || Boolean(recorded) || game.state !== 'investigating';
+    $('tuning').disabled = game.state !== 'investigating';
+    document.querySelectorAll('[data-step]').forEach(button => { button.disabled = game.state !== 'investigating'; });
+    for (const receiver of receivers) {
+        const button = receiverButtons.get(receiver.id), logged = game.observations.some(entry => entry.receiver === receiver.id);
+        button.setAttribute('aria-pressed', String(receiver.id === game.receiver)); button.classList.toggle('logged', logged); button.disabled = game.state !== 'investigating';
+        receiverNodes.get(receiver.id).classList.toggle('active', receiver.id === game.receiver);
+        receiverNodes.get(receiver.id).classList.toggle('logged', logged);
+    }
+}
+function renderMap() {
+    const rankings = candidates(game), match = rankings.find(site => site.id === selectedSite), site = landmarks.find(site => site.id === selectedSite);
+    $('signal-rings').replaceChildren();
+    for (const entry of game.observations) {
+        const index = receivers.findIndex(receiver => receiver.id === entry.receiver), receiver = receivers[index];
+        const radius = (100 - entry.strength) / .94;
+        $('signal-rings').append(svg('circle', { cx: receiver.x, cy: receiver.y, r: radius.toFixed(2), fill: 'none', stroke: colors[index], 'stroke-width': .45, 'stroke-dasharray': '1.6 1.2', opacity: .72 }));
+    }
+    for (const site of landmarks) {
+        const node = siteNodes.get(site.id), rating = rankings.find(entry => entry.id === site.id);
+        node.classList.toggle('selected', selectedSite === site.id); node.classList.toggle('likely', Boolean(rating && rating.match >= 90));
+        node.setAttribute('aria-pressed', String(selectedSite === site.id));
+    }
+    $('site-name').textContent = site?.name || 'Choose a location';
+    $('site-fit').textContent = game.observations.length < 2 ? 'Record from at least two antennas to compare signal readings.' : match ? match.match + '% signal match · ' + match.error + ' total reading difference' : 'Select a marked source on the map to compare it with your evidence.';
+    $('confirm-source').disabled = !selectedSite || game.observations.length < 2 || game.state !== 'investigating';
+}
+function renderEvidence() {
+    const fragments = $('fragments'); fragments.replaceChildren();
+    for (let i = 0; i < 3; i++) {
+        const row = document.createElement('div'), index = document.createElement('small'), text = document.createElement('span');
+        row.className = 'fragment' + (game.observations[i] ? ' recovered' : ''); index.textContent = String(i + 1).padStart(2, '0');
+        text.textContent = game.observations[i]?.fragment || 'Awaiting intercepted fragment'; row.append(index, text); fragments.append(row);
+    }
+    $('fragment-count').textContent = String(Math.min(3, game.observations.length)).padStart(2, '0') + ' / 03';
+    $('evidence-count').textContent = String(game.observations.length).padStart(2, '0') + ' READINGS';
+    const table = $('evidence-table'); table.replaceChildren();
+    if (!game.observations.length) { const empty = document.createElement('p'); empty.textContent = 'No evidence logged. Find the carrier, then switch receiver stations.'; table.append(empty); }
+    for (const entry of game.observations) {
+        const row = document.createElement('div'), station = document.createElement('span'), reading = document.createElement('strong');
+        row.className = 'evidence-row'; station.textContent = receivers.find(receiver => receiver.id === entry.receiver).name; reading.textContent = entry.strength + '%';
+        row.append(station, reading); table.append(row);
+    }
+    $('case-result').hidden = game.state === 'investigating';
+    $('result-title').textContent = game.state === 'solved' ? 'Source confirmed.' : 'Investigation closed.';
+    $('result-detail').textContent = game.state === 'solved' ? game.score + ' points · ' + game.observations.length + ' receiver readings · ' + game.attempts + ' confirmations left' : game.message;
+}
+function render() {
+    $('case-select').value = game.investigation.id; $('case-title').textContent = game.investigation.title; $('brief').textContent = game.investigation.brief;
+    $('attempts').textContent = String(game.attempts).padStart(2, '0'); $('status-tag').textContent = game.state === 'investigating' ? 'OPEN CASE' : 'CASE CLOSED';
+    $('case-state').textContent = game.state === 'solved' ? 'SOLVED' : game.state === 'failed' ? 'UNSOLVED' : 'IN PROGRESS'; $('message').textContent = game.message;
+    renderRadio(); renderMap(); renderEvidence();
+}
+function resetCase(id = game.investigation.id) { game = createGame(id); selectedSite = null; renderSpectrum(); render(); }
+$('case-select').addEventListener('change', event => resetCase(event.target.value));
+$('reset-case').addEventListener('click', () => resetCase());
+$('record').addEventListener('click', () => { recordSignal(game); render(); });
+$('confirm-source').addEventListener('click', () => { identify(game, selectedSite); render(); });
+$('tuning').addEventListener('input', event => changeFrequency(Number(event.target.value)));
+document.querySelectorAll('[data-step]').forEach(button => button.addEventListener('click', () => changeFrequency(game.frequency + Number(button.dataset.step))));
+$('spectrum').addEventListener('click', event => { const rect = $('spectrum').getBoundingClientRect(); changeFrequency(4 + (event.clientX - rect.left) / rect.width * 8); });
+setup(); renderSpectrum(); render();
