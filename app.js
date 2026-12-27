@@ -126,6 +126,41 @@ function renderRadio() {
         receiverNodes.get(receiver.id).classList.toggle('logged', logged);
     }
 }
+const city = $('city'), cityZooms = [1, 1.5, 2.25];
+let cityZoom = 0, cityView = { x: 0, y: 0, size: 100 }, cityDrag = null;
+function updateCityView(cx = cityView.x + cityView.size / 2, cy = cityView.y + cityView.size / 2) {
+    const zoom = cityZooms[cityZoom], size = 100 / zoom;
+    cityView = { x: Math.max(0, Math.min(100 - size, cx - size / 2)), y: Math.max(0, Math.min(100 - size, cy - size / 2)), size };
+    city.setAttribute('viewBox', [cityView.x, cityView.y, size, size].join(' ')); city.classList.toggle('zoomed', cityZoom > 0);
+    $('city-fit').textContent = Math.round(zoom * 100) + '%'; $('city-out').disabled = cityZoom === 0; $('city-in').disabled = cityZoom === cityZooms.length - 1;
+}
+function resetCityView() { cityZoom = 0; updateCityView(50, 50); }
+$('city-in').addEventListener('click', () => {
+    if (cityZoom === cityZooms.length - 1) return;
+    const focus = landmarks.find(site => site.id === selectedSite) || receivers.find(receiver => receiver.id === game.receiver), first = cityZoom === 0;
+    cityZoom++; if (first) updateCityView(focus.x, focus.y); else updateCityView();
+});
+$('city-out').addEventListener('click', () => { if (cityZoom > 0) { cityZoom--; updateCityView(); } });
+$('city-fit').addEventListener('click', resetCityView);
+city.setAttribute('tabindex', '0');
+city.addEventListener('pointerdown', event => {
+    if (!cityZoom || event.button !== 0 || event.target.closest('.site-point, .receiver-point')) return;
+    const rect = city.getBoundingClientRect();
+    cityDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, cx: cityView.x + cityView.size / 2, cy: cityView.y + cityView.size / 2, scale: Math.min(rect.width, rect.height) / cityView.size };
+    city.setPointerCapture(event.pointerId); city.classList.add('dragging'); event.preventDefault();
+});
+city.addEventListener('pointermove', event => {
+    if (cityDrag?.id !== event.pointerId) return;
+    updateCityView(cityDrag.cx - (event.clientX - cityDrag.x) / cityDrag.scale, cityDrag.cy - (event.clientY - cityDrag.y) / cityDrag.scale);
+});
+for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) city.addEventListener(event, () => { cityDrag = null; city.classList.remove('dragging'); });
+city.addEventListener('keydown', event => {
+    if (event.target !== city || !cityZoom || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+    event.preventDefault();
+    const dx = event.key === 'ArrowLeft' ? -8 : event.key === 'ArrowRight' ? 8 : 0, dy = event.key === 'ArrowUp' ? -8 : event.key === 'ArrowDown' ? 8 : 0;
+    updateCityView(cityView.x + cityView.size / 2 + dx, cityView.y + cityView.size / 2 + dy);
+});
+updateCityView();
 function renderMap() {
     const rankings = candidates(game), match = rankings.find(site => site.id === selectedSite), site = landmarks.find(site => site.id === selectedSite);
     $('signal-rings').replaceChildren();
@@ -326,6 +361,7 @@ function setCase(next) {
     game = next; selectedSite = null; decoderReceiver = null; answer = '';
     const discovered = game.observations.some(entry => entry.decoded);
     rotor = game.investigation.cipherType === 'columns' ? discovered ? game.investigation.cipherWidth : 2 : discovered ? game.investigation.cipherShift || 0 : 0;
+    resetCityView();
     renderSpectrum(); render();
 }
 function resetCase(id = game.investigation.id) { setCase(createGame(id, game.investigation.seed)); }
