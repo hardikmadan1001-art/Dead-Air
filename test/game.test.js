@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, caseCode, parseCaseCode, evidenceRequirements, caseProgress, measuredStrength, tune, selectReceiver, scan, seekCarrier, bookmarkCarrier, jumpBookmark, removeBookmark, recordSignal, decodeFragment, rotateText, encodeMessage, decodePreview, morsePulses, candidates, compareEvidence, toggleSuspect, setNotes, identify, signalStrength, bearingAt, angleDifference, setAntenna, rotateAntenna, captureBearing, saveInvestigation, restoreInvestigation, cases, receivers } from '../game.js';
+import { createGame, caseCode, parseCaseCode, evidenceRequirements, caseProgress, caseReport, measuredStrength, tune, selectReceiver, scan, seekCarrier, bookmarkCarrier, jumpBookmark, removeBookmark, recordSignal, decodeFragment, rotateText, encodeMessage, decodePreview, morsePulses, candidates, compareEvidence, toggleSuspect, setNotes, identify, signalStrength, bearingAt, angleDifference, setAntenna, rotateAntenna, captureBearing, saveInvestigation, restoreInvestigation, cases, receivers } from '../game.js';
 
 test('the receiver clamps tuning to its fictional frequency band', () => {
     const game = createGame();
@@ -214,4 +214,14 @@ test('workflow guide responds to real tuning, evidence, decoding and confirmatio
     decodeFragment(game, 'north', 3); assert.equal(caseProgress(game).next, 'identify');
     identify(game, 'tower'); assert.equal(caseProgress(game).next, 'archive');
     assert.ok(Object.values(caseProgress(game).steps).every(Boolean));
+});
+
+test('field reports reveal only collected evidence and exclude private notes unless requested', () => {
+    const game = createGame(); tune(game, 7.36); recordSignal(game); setNotes(game, 'Private theory');
+    const report = caseReport(game);
+    assert.match(report, /ENCRYPTED: DERYH WKH VWUHHW/);
+    assert.doesNotMatch(report, /Water Tower|Private theory/);
+    assert.match(caseReport(game, true), /INVESTIGATOR NOTES\nPrivate theory/);
+    decodeFragment(game, 'north', 3); selectReceiver(game, 'east'); recordSignal(game); identify(game, 'tower');
+    assert.match(caseReport(game), /SOURCE: Water Tower/); assert.match(caseReport(game), /DECODED: ABOVE THE STREET/);
 });

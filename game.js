@@ -286,3 +286,19 @@ export function caseProgress(game) {
     } else if (!steps.decoded) next = 'decode';
     return { steps, next, readings, decoded, required };
 }
+
+export function caseReport(game, includeNotes = false) {
+    const progress = caseProgress(game), investigation = game.investigation;
+    const lines = ['DEAD AIR / SIGNAL BUREAU', 'FICTIONAL FIELD INVESTIGATION', '', investigation.title, 'STATUS: ' + game.state.toUpperCase(), 'CONFIRMATIONS LEFT: ' + game.attempts, 'EVIDENCE: ' + progress.readings + '/' + progress.required.readings + ' readings, ' + progress.decoded + '/' + progress.required.decoded + ' decoded', ''];
+    if (investigation.id === 'generated') lines.push('CASE CODE: ' + caseCode(investigation.seed), '');
+    if (game.state !== 'investigating') lines.push('SOURCE: ' + byId(landmarks, investigation.source).name, 'SCORE: ' + game.score, '');
+    lines.push('RECEIVER READINGS');
+    if (!game.observations.length) lines.push('No readings logged.');
+    for (const entry of game.observations) {
+        lines.push(byId(receivers, entry.receiver).name + ': ' + entry.strength + '%' + (Number.isFinite(entry.bearing) ? ' / ' + String(entry.bearing).padStart(3, '0') + '°' : ''));
+        if (entry.fragment) lines.push('  ' + (entry.decoded ? 'DECODED: ' + entry.decoded : 'ENCRYPTED: ' + entry.fragment));
+    }
+    lines.push('', 'RULED OUT: ' + (game.ruledOut.map(id => byId(landmarks, id).name).join(', ') || 'None'));
+    if (includeNotes && game.notes) lines.push('', 'INVESTIGATOR NOTES', game.notes);
+    return lines.join('\n') + '\n';
+}

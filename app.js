@@ -1,4 +1,4 @@
-import { cases, receivers, landmarks, createGame, caseCode, parseCaseCode, evidenceRequirements, caseProgress, tune, selectReceiver, scan, seekCarrier, bookmarkCarrier, jumpBookmark, removeBookmark, setAntenna, rotateAntenna, captureBearing, recordSignal, decodeFragment, decodePreview, morseCodes, morsePulses, candidates, compareEvidence, toggleSuspect, setNotes, identify, saveInvestigation, restoreInvestigation } from './game.js';
+import { cases, receivers, landmarks, createGame, caseCode, parseCaseCode, evidenceRequirements, caseProgress, caseReport, tune, selectReceiver, scan, seekCarrier, bookmarkCarrier, jumpBookmark, removeBookmark, setAntenna, rotateAntenna, captureBearing, recordSignal, decodeFragment, decodePreview, morseCodes, morsePulses, candidates, compareEvidence, toggleSuspect, setNotes, identify, saveInvestigation, restoreInvestigation } from './game.js';
 
 const $ = id => document.getElementById(id);
 const svgNS = 'http://www.w3.org/2000/svg';
@@ -367,3 +367,11 @@ $('seek-up').addEventListener('click', () => { seekCarrier(game, 1); render(); }
 $('save-carrier').addEventListener('click', () => { bookmarkCarrier(game); render(); });
 $('morse-play').addEventListener('click', togglePulseReplay);
 document.addEventListener('visibilitychange', () => { if (document.hidden && pulsePlayback) stopPulseReplay(); });
+$('download-report').addEventListener('click', () => {
+    const report = caseReport(game, $('include-notes').checked);
+    const url = URL.createObjectURL(new Blob([report], { type: 'text/plain;charset=utf-8' }));
+    const link = document.createElement('a'); link.href = url;
+    link.download = 'dead-air-' + (game.investigation.id === 'generated' ? caseCode(game.investigation.seed) : game.investigation.id) + '-report.txt';
+    document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    game.message = 'Field report downloaded locally.'; render();
+});
