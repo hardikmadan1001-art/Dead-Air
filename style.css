@@ -100,3 +100,18 @@ footer { max-width: 1480px; margin: auto; padding: 10px 28px 22px; display: flex
 .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); flex-shrink: 0; }
 @media (max-width: 850px) { .masthead { grid-template-columns: 1fr auto; gap: 12px; padding: 15px; } .head-case { grid-column: 1/-1; grid-row: 2; } .tag { display: none; } main { grid-template-columns: 1fr; padding: 12px; } #city { height: min(75vw, 450px); min-height: 260px; } footer { flex-direction: column; padding: 8px 15px 15px; } }
 @media (max-width: 480px) { .identity h1 { font-size: 27px; } .identity .eyebrow { font-size: 8px; } .mark { width: 38px; height: 38px; } .panel-head { padding: 13px; } .panel-head h2 { font-size: 18px; } .radio-face { padding: 12px; margin: 9px; } .fine-controls { gap: 4px; } .fine-controls button { padding: 7px 5px; font-size: 10px; } .fine-controls span { font-size: 8px; } .map-code { font-size: 8px; } .selected-site { flex-direction: column; align-items: stretch; } .map-legend { font-size: 8px; gap: 8px; } }
+.log-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px; }
+#decode-jump { white-space: nowrap; }
+.decoder-panel { margin: 0 18px 14px; padding: 13px; border: 1px solid #526049; border-radius: 4px; background: var(--screen); }
+.decoder-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 10px; }
+.decoder-header h3 { font-size: 17px; letter-spacing: -.04em; margin: 2px 0; }
+.rotor-id { font: 10px var(--mono); color: var(--muted); }
+#rotor-value { display: block; font: 750 25px var(--mono); letter-spacing: -.07em; color: var(--amber); }
+#decoder-select { display: block; width: 100%; margin: 5px 0 10px; padding: 8px; border: 1px solid var(--border); background: #1d2a20; border-radius: 3px; font-size: 12px; }
+.cipher-view { display: grid; gap: 3px; border: 1px solid var(--border); background: #0e1711; padding: 10px; margin-bottom: 12px; }
+.cipher-view strong { font: 650 13px var(--mono); letter-spacing: .08em; overflow-wrap: anywhere; padding: 3px 0 8px; }
+#decoder-raw { color: var(--amber); } #decoder-preview { color: #9da994; } #decoder-preview.decoded { color: var(--green); }
+#rotor { width: 100%; accent-color: var(--amber); cursor: ew-resize; }
+.decoder-panel > p { margin: 5px 0 10px; color: var(--muted); font: 11px/1.4 var(--mono); }
+.decoder-panel .primary { width: 100%; }
+.fragment.encrypted span { color: var(--amber); letter-spacing: .07em; }

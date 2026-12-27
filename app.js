@@ -1,9 +1,9 @@
-import { cases, receivers, landmarks, createGame, tune, selectReceiver, scan, recordSignal, candidates, identify } from './game.js';
+import { cases, receivers, landmarks, createGame, tune, selectReceiver, scan, recordSignal, decodeFragment, rotateText, candidates, identify } from './game.js';
 
 const $ = id => document.getElementById(id);
 const svgNS = 'http://www.w3.org/2000/svg';
 const colors = ['#d6ac68', '#8cc7aa', '#a8a6d1', '#d28f76'];
-let game = createGame(), selectedSite = null;
+let game = createGame(), selectedSite = null, decoderReceiver = null, rotor = 0;
 const receiverButtons = new Map(), siteNodes = new Map(), receiverNodes = new Map();
 function svg(tag, attributes = {}, label = '') {
     const node = document.createElementNS(svgNS, tag);
@@ -63,7 +63,9 @@ function renderRadio() {
     $('lock-state').textContent = signal.locked ? 'CARRIER LOCKED' : signal.detected ? 'SIGNAL DETECTED' : 'SEARCHING';
     $('lock-state').classList.toggle('locked', signal.locked);
     const recorded = game.observations.find(entry => entry.receiver === game.receiver);
-    $('transmission').textContent = signal.locked ? signal.target ? recorded ? 'FRAGMENT: ' + recorded.fragment : 'Unknown carrier. Log a reading to recover the transmission fragment.' : signal.message : signal.detected ? 'Carrier nearby. Fine tune until the receiver locks.' : 'Static. Search for peaks on the spectrum.';
+    const intercept = recorded ? recorded.decoded ? 'DECRYPTED: ' + recorded.decoded : recorded.fragment ? 'ENCRYPTED: ' + recorded.fragment : 'Signal reading logged. No new fragment.' : 'Unknown carrier. Log a reading to recover an encrypted fragment.';
+    $('transmission').textContent = signal.locked ? signal.target ? intercept : signal.message : signal.detected ? 'Carrier nearby. Fine tune until the receiver locks.' : 'Static. Search for peaks on the spectrum.';
+    $('decode-jump').disabled = !game.observations.some(entry => entry.fragment && !entry.decoded) || game.state !== 'investigating';
     $('record').disabled = !signal.target || Boolean(recorded) || game.state !== 'investigating';
     $('tuning').disabled = game.state !== 'investigating';
     document.querySelectorAll('[data-step]').forEach(button => { button.disabled = game.state !== 'investigating'; });
@@ -88,17 +90,38 @@ function renderMap() {
         node.setAttribute('aria-pressed', String(selectedSite === site.id));
     }
     $('site-name').textContent = site?.name || 'Choose a location';
-    $('site-fit').textContent = game.observations.length < 2 ? 'Record from at least two antennas to compare signal readings.' : match ? match.match + '% signal match · ' + match.error + ' total reading difference' : 'Select a marked source on the map to compare it with your evidence.';
-    $('confirm-source').disabled = !selectedSite || game.observations.length < 2 || game.state !== 'investigating';
+    const decoded = game.observations.some(entry => entry.decoded);
+    $('site-fit').textContent = game.observations.length < 2 ? 'Record from at least two antennas to compare signal readings.' : !decoded ? 'Decode at least one fragment in the case file before confirming.' : match ? match.match + '% signal match · ' + match.error + ' total reading difference' : 'Select a marked source on the map to compare it with your evidence.';
+    $('confirm-source').disabled = !selectedSite || game.observations.length < 2 || !decoded || game.state !== 'investigating';
+}
+function renderDecoder() {
+    const entries = game.observations.filter(entry => entry.fragment), select = $('decoder-select');
+    if (!entries.some(entry => entry.receiver === decoderReceiver)) decoderReceiver = entries.find(entry => !entry.decoded)?.receiver || entries[0]?.receiver || null;
+    select.replaceChildren();
+    for (const entry of entries) {
+        const option = document.createElement('option'); option.value = entry.receiver;
+        option.textContent = receivers.find(receiver => receiver.id === entry.receiver).name + (entry.decoded ? ' ✓' : ''); select.append(option);
+    }
+    if (!entries.length) { const option = document.createElement('option'); option.textContent = 'No fragments received'; select.append(option); }
+    if (decoderReceiver) select.value = decoderReceiver;
+    const entry = entries.find(item => item.receiver === decoderReceiver);
+    $('rotor').value = rotor; $('rotor-value').textContent = String(rotor).padStart(2, '0');
+    $('decoder-raw').textContent = entry?.fragment || 'WAITING FOR TRANSMISSION';
+    $('decoder-preview').textContent = entry ? entry.decoded || rotateText(entry.fragment, -rotor) : 'ROTATE TO PREVIEW';
+    $('decoder-preview').classList.toggle('decoded', Boolean(entry?.decoded));
+    $('decode-apply').disabled = !entry || Boolean(entry.decoded) || game.state !== 'investigating';
+    $('rotor').disabled = !entry || Boolean(entry.decoded) || game.state !== 'investigating';
+    select.disabled = !entries.length;
 }
 function renderEvidence() {
     const fragments = $('fragments'); fragments.replaceChildren();
     for (let i = 0; i < 3; i++) {
-        const row = document.createElement('div'), index = document.createElement('small'), text = document.createElement('span');
-        row.className = 'fragment' + (game.observations[i] ? ' recovered' : ''); index.textContent = String(i + 1).padStart(2, '0');
-        text.textContent = game.observations[i]?.fragment || 'Awaiting intercepted fragment'; row.append(index, text); fragments.append(row);
+        const row = document.createElement('div'), index = document.createElement('small'), text = document.createElement('span'), entry = game.observations[i];
+        row.className = 'fragment' + (entry?.decoded ? ' recovered' : entry?.fragment ? ' encrypted' : ''); index.textContent = String(i + 1).padStart(2, '0');
+        text.textContent = entry?.decoded || entry?.fragment || 'Awaiting intercepted fragment'; row.append(index, text); fragments.append(row);
     }
-    $('fragment-count').textContent = String(Math.min(3, game.observations.length)).padStart(2, '0') + ' / 03';
+    $('fragment-count').textContent = String(game.observations.filter(entry => entry.decoded).length).padStart(2, '0') + ' / 03';
+    renderDecoder();
     $('evidence-count').textContent = String(game.observations.length).padStart(2, '0') + ' READINGS';
     const table = $('evidence-table'); table.replaceChildren();
     if (!game.observations.length) { const empty = document.createElement('p'); empty.textContent = 'No evidence logged. Find the carrier, then switch receiver stations.'; table.append(empty); }
@@ -117,10 +140,17 @@ function render() {
     $('case-state').textContent = game.state === 'solved' ? 'SOLVED' : game.state === 'failed' ? 'UNSOLVED' : 'IN PROGRESS'; $('message').textContent = game.message;
     renderRadio(); renderMap(); renderEvidence();
 }
-function resetCase(id = game.investigation.id) { game = createGame(id); selectedSite = null; renderSpectrum(); render(); }
+function resetCase(id = game.investigation.id) { game = createGame(id); selectedSite = null; decoderReceiver = null; rotor = 0; renderSpectrum(); render(); }
 $('case-select').addEventListener('change', event => resetCase(event.target.value));
 $('reset-case').addEventListener('click', () => resetCase());
-$('record').addEventListener('click', () => { recordSignal(game); render(); });
+$('record').addEventListener('click', () => {
+    if (recordSignal(game) && game.observations.at(-1).fragment) decoderReceiver = game.receiver;
+    render();
+});
+$('decoder-select').addEventListener('change', event => { decoderReceiver = event.target.value; renderDecoder(); });
+$('rotor').addEventListener('input', event => { rotor = Number(event.target.value); renderDecoder(); });
+$('decode-apply').addEventListener('click', () => { decodeFragment(game, decoderReceiver, rotor); render(); });
+$('decode-jump').addEventListener('click', () => { $('decoder-panel').scrollIntoView({ behavior: 'smooth', block: 'center' }); });
 $('confirm-source').addEventListener('click', () => { identify(game, selectedSite); render(); });
 $('tuning').addEventListener('input', event => changeFrequency(Number(event.target.value)));
 document.querySelectorAll('[data-step]').forEach(button => button.addEventListener('click', () => changeFrequency(game.frequency + Number(button.dataset.step))));

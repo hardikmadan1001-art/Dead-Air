@@ -15,9 +15,9 @@ export const landmarks = [
     { id: 'cinema', name: 'Old Cinema', x: 19, y: 43 }
 ];
 export const cases = [
-    { id: 'relay', title: 'The missing relay', frequency: 7.36, source: 'tower', brief: 'A maintenance transmitter reappeared after weeks of silence. Find where the signal is coming from.', fragments: ['above the street', 'round silhouette', 'listen for the water'] },
-    { id: 'midnight', title: 'The midnight broadcast', frequency: 9.18, source: 'cinema', brief: 'A repeated message has interrupted the local receiver network. Identify the old broadcasting site.', fragments: ['the last show ended', 'rows stand empty', 'the silver screen remains'] },
-    { id: 'horizon', title: 'Beyond the horizon', frequency: 5.82, source: 'observatory', brief: 'A weather monitoring station is receiving an unexplained coded carrier. Locate its transmitter.', fragments: ['turn the dome', 'beyond the clouds', 'follow the stars'] }
+    { id: 'relay', title: 'The missing relay', frequency: 7.36, source: 'tower', cipherShift: 3, brief: 'A maintenance transmitter reappeared after weeks of silence. Find where the signal is coming from.', fragments: ['above the street', 'round silhouette', 'listen for the water'] },
+    { id: 'midnight', title: 'The midnight broadcast', frequency: 9.18, source: 'cinema', cipherShift: 7, brief: 'A repeated message has interrupted the local receiver network. Identify the old broadcasting site.', fragments: ['the last show ended', 'rows stand empty', 'the silver screen remains'] },
+    { id: 'horizon', title: 'Beyond the horizon', frequency: 5.82, source: 'observatory', cipherShift: 11, brief: 'A weather monitoring station is receiving an unexplained coded carrier. Locate its transmitter.', fragments: ['turn the dome', 'beyond the clouds', 'follow the stars'] }
 ];
 const background = [
     { frequency: 4.76, source: 'depot', message: 'Transit maintenance loop — no new reports.' },
@@ -49,13 +49,24 @@ export function scan(game) {
     const quality = Math.max(0, Math.round(strength * (1 - delta / .25)));
     return { quality, locked: delta <= .035, detected: delta <= .25, target: delta <= .035 && Boolean(nearest.target), message: delta <= .035 && !nearest.target ? nearest.message : null, carrier: nearest.frequency };
 }
+export function rotateText(text, shift) {
+    return text.toUpperCase().replace(/[A-Z]/g, letter => String.fromCharCode(65 + ((letter.charCodeAt(0) - 65 + shift) % 26 + 26) % 26));
+}
 export function recordSignal(game) {
     const signal = scan(game);
     if (game.state !== 'investigating' || !signal.locked || !signal.target) { game.message = 'Tune to the unknown carrier before logging evidence.'; return false; }
     if (game.observations.some(entry => entry.receiver === game.receiver)) { game.message = 'This receiver has already been logged. Switch antennas.'; return false; }
-    const fragment = game.investigation.fragments[game.observations.length] || 'End of transmission.';
-    game.observations.push({ receiver: game.receiver, strength: signalStrength(game.investigation.source, game.receiver), fragment });
+    const plain = game.investigation.fragments[game.observations.length];
+    const fragment = plain ? rotateText(plain, game.investigation.cipherShift) : null;
+    game.observations.push({ receiver: game.receiver, strength: signalStrength(game.investigation.source, game.receiver), fragment, decoded: null });
     game.message = 'Evidence logged from ' + byId(receivers, game.receiver).name + '.'; return true;
+}
+export function decodeFragment(game, receiverId, shift) {
+    const entry = game.observations.find(item => item.receiver === receiverId);
+    if (!entry?.fragment || entry.decoded || game.state !== 'investigating' || !Number.isInteger(shift) || shift < 0 || shift > 25) return false;
+    if (shift !== game.investigation.cipherShift) { game.message = 'That rotor offset does not produce a readable message.'; return false; }
+    entry.decoded = rotateText(entry.fragment, -shift);
+    game.message = 'Fragment decrypted. Add it to your investigation.'; return true;
 }
 export function candidates(game) {
     if (!game.observations.length) return [];
@@ -65,9 +76,9 @@ export function candidates(game) {
     }).sort((a, b) => a.error - b.error);
 }
 export function identify(game, id) {
-    if (game.state !== 'investigating' || game.observations.length < 2 || !byId(landmarks, id)) return false;
+    if (game.state !== 'investigating' || game.observations.length < 2 || !game.observations.some(entry => entry.decoded) || !byId(landmarks, id)) return false;
     if (id === game.investigation.source) {
-        game.state = 'solved'; game.score = game.attempts * 100 + game.observations.length * 50;
+        game.state = 'solved'; game.score = game.attempts * 100 + game.observations.length * 50 + game.observations.filter(entry => entry.decoded).length * 25;
         game.message = 'Signal source confirmed at ' + byId(landmarks, id).name + '.'; return true;
     }
     game.attempts--; game.message = 'That location does not match the transmission.';
