@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, tune, selectReceiver, scan, recordSignal, decodeFragment, rotateText, encodeMessage, decodePreview, candidates, identify, signalStrength, bearingAt, angleDifference, setAntenna, rotateAntenna, captureBearing, saveInvestigation, restoreInvestigation, cases, receivers } from '../game.js';
+import { createGame, caseCode, parseCaseCode, evidenceRequirements, measuredStrength, tune, selectReceiver, scan, recordSignal, decodeFragment, rotateText, encodeMessage, decodePreview, candidates, identify, signalStrength, bearingAt, angleDifference, setAntenna, rotateAntenna, captureBearing, saveInvestigation, restoreInvestigation, cases, receivers } from '../game.js';
 
 test('the receiver clamps tuning to its fictional frequency band', () => {
     const game = createGame();
@@ -127,4 +127,29 @@ test('column transposition reconstructs uneven columns and validates the chosen 
     assert.equal(decodeFragment(game, 'north', 3), false);
     assert.ok(decodeFragment(game, 'north', 4));
     assert.equal(restoreInvestigation(saveInvestigation(game)).observations[0].decoded, 'STEEL FOOTSTEPS');
+});
+
+test('case codes reproduce the same random carrier, cipher, source and calibration', () => {
+    const seed = 0x0badc0de, code = caseCode(seed);
+    assert.equal(code, '0BADC0DE'); assert.equal(parseCaseCode(code), seed);
+    assert.equal(parseCaseCode('00000000'), 0); assert.equal(parseCaseCode('not hex'), null); assert.equal(parseCaseCode(null), null);
+    const first = createGame('generated', seed), second = createGame('generated', parseCaseCode(code));
+    assert.deepEqual(first.investigation, second.investigation);
+    assert.notDeepEqual(first.investigation, createGame('generated', seed + 1).investigation);
+    for (const receiver of receivers) assert.ok(Math.abs(measuredStrength(first, receiver.id) - signalStrength(first.investigation.source, receiver.id)) <= 3);
+});
+
+test('generated cases require three measurements and two decoded fragments', () => {
+    const game = createGame('generated', 12345), investigation = game.investigation;
+    assert.deepEqual(evidenceRequirements(game), { readings: 3, decoded: 2 }); tune(game, investigation.frequency);
+    for (const [index, receiver] of receivers.slice(0, 2).entries()) {
+        selectReceiver(game, receiver.id); assert.ok(recordSignal(game));
+        const key = investigation.cipherType === 'morse' ? investigation.fragments[index] : investigation.cipherType === 'columns' ? investigation.cipherWidth : investigation.cipherShift;
+        assert.ok(decodeFragment(game, receiver.id, key));
+    }
+    assert.equal(identify(game, investigation.source), false); assert.equal(game.attempts, 3);
+    selectReceiver(game, 'south'); assert.ok(recordSignal(game)); assert.ok(identify(game, investigation.source));
+    const restored = restoreInvestigation(JSON.parse(JSON.stringify(saveInvestigation(game))));
+    assert.deepEqual(restored.investigation, investigation); assert.equal(restored.score, game.score); assert.equal(restored.state, 'solved');
+    assert.deepEqual(restored.observations, game.observations);
 });

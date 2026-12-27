@@ -1,13 +1,14 @@
-import { cases, receivers, landmarks, createGame, tune, selectReceiver, scan, setAntenna, rotateAntenna, captureBearing, recordSignal, decodeFragment, decodePreview, morseCodes, candidates, identify, saveInvestigation, restoreInvestigation } from './game.js';
+import { cases, receivers, landmarks, createGame, caseCode, parseCaseCode, evidenceRequirements, tune, selectReceiver, scan, setAntenna, rotateAntenna, captureBearing, recordSignal, decodeFragment, decodePreview, morseCodes, candidates, identify, saveInvestigation, restoreInvestigation } from './game.js';
 
 const $ = id => document.getElementById(id);
 const svgNS = 'http://www.w3.org/2000/svg';
 const colors = ['#d6ac68', '#8cc7aa', '#a8a6d1', '#d28f76'];
+const caseList = [...cases, { id: 'generated', title: 'Generated mystery' }];
 const progress = {}, records = {};
 let game = createGame(), selectedSite = null, decoderReceiver = null, rotor = 0, answer = '';
 try {
     const saved = JSON.parse(localStorage.getItem('dead-air-session-v1') || '{}');
-    for (const investigation of cases) {
+    for (const investigation of caseList) {
         const restored = restoreInvestigation(saved.progress?.[investigation.id]);
         if (restored) progress[investigation.id] = saveInvestigation(restored);
         const best = saved.records?.[investigation.id];
@@ -40,7 +41,7 @@ function activate(node, action) {
     });
 }
 function setup() {
-    for (const investigation of cases) {
+    for (const investigation of caseList) {
         const option = document.createElement('option'); option.value = investigation.id; option.textContent = investigation.title; $('case-select').append(option);
     }
     for (const [index, receiver] of receivers.entries()) {
@@ -127,9 +128,11 @@ function renderMap() {
         node.setAttribute('aria-pressed', String(selectedSite === site.id));
     }
     $('site-name').textContent = site?.name || 'Choose a location';
-    const decoded = game.observations.some(entry => entry.decoded);
-    $('site-fit').textContent = game.observations.length < 2 ? 'Record from at least two antennas to compare signal readings.' : !decoded ? 'Decode at least one fragment in the case file before confirming.' : match ? match.match + '% signal match · ' + match.error + ' total reading difference' : 'Select a marked source on the map to compare it with your evidence.';
-    $('confirm-source').disabled = !selectedSite || game.observations.length < 2 || !decoded || game.state !== 'investigating';
+    const required = evidenceRequirements(game), decoded = game.observations.filter(entry => entry.decoded).length;
+    const enough = game.observations.length >= required.readings && decoded >= required.decoded;
+    $('map-confidence').textContent = game.investigation.id === 'generated' ? 'CALIBRATION ±3%' : 'FICTIONAL NETWORK';
+    $('site-fit').textContent = !enough ? game.observations.length + '/' + required.readings + ' receiver readings · ' + decoded + '/' + required.decoded + ' decoded clues required.' : match ? match.match + '% approximate match · ' + match.error + ' reading difference' : 'Select a marked location to compare it with your evidence.';
+    $('confirm-source').disabled = !selectedSite || !enough || game.state !== 'investigating';
 }
 function renderDecoder() {
     const entries = game.observations.filter(entry => entry.fragment), select = $('decoder-select');
@@ -184,8 +187,8 @@ function renderEvidence() {
 }
 function renderArchive() {
     const list = $('archive-list'); list.replaceChildren();
-    $('archive-count').textContent = Object.keys(records).length + ' / ' + cases.length + ' SOLVED';
-    for (const [index, investigation] of cases.entries()) {
+    $('archive-count').textContent = Object.keys(records).length + ' / ' + caseList.length + ' SOLVED';
+    for (const [index, investigation] of caseList.entries()) {
         const saved = progress[investigation.id], button = document.createElement('button'); button.className = 'archive-row';
         button.setAttribute('aria-pressed', String(investigation.id === game.investigation.id));
         const number = document.createElement('small'), label = document.createElement('div'), name = document.createElement('strong'), detail = document.createElement('small'), best = document.createElement('b');
@@ -197,6 +200,8 @@ function renderArchive() {
     }
 }
 function render() {
+    const seed = game.investigation.id === 'generated' ? game.investigation.seed : progress.generated?.seed;
+    $('challenge-code').textContent = Number.isInteger(seed) ? caseCode(seed) : 'NO CASE CODE';
     $('case-select').value = game.investigation.id; $('case-title').textContent = game.investigation.title; $('brief').textContent = game.investigation.brief;
     $('attempts').textContent = String(game.attempts).padStart(2, '0'); $('status-tag').textContent = game.state === 'investigating' ? 'OPEN CASE' : 'CASE CLOSED';
     $('case-state').textContent = game.state === 'solved' ? 'SOLVED' : game.state === 'failed' ? 'UNSOLVED' : 'IN PROGRESS'; $('message').textContent = game.message;
@@ -208,7 +213,15 @@ function setCase(next) {
     rotor = game.investigation.cipherType === 'columns' ? discovered ? game.investigation.cipherWidth : 2 : discovered ? game.investigation.cipherShift || 0 : 0;
     renderSpectrum(); render();
 }
-function resetCase(id = game.investigation.id) { setCase(createGame(id)); }
+function resetCase(id = game.investigation.id) { setCase(createGame(id, game.investigation.seed)); }
+$('generate-case').addEventListener('click', () => { setCase(createGame('generated')); $('code-status').textContent = 'New unlisted carrier generated.'; });
+$('load-code').addEventListener('click', () => {
+    const seed = parseCaseCode($('case-code-input').value);
+    if (seed === null) { $('code-status').textContent = 'Enter an 8-digit hexadecimal case code (0–9, A–F).'; return; }
+    const existing = progress.generated;
+    setCase(existing?.seed === seed ? restoreInvestigation(existing) || createGame('generated', seed) : createGame('generated', seed));
+    $('code-status').textContent = 'Signal case ' + caseCode(seed) + ' loaded.';
+});
 function chooseCase(id) {
     if (id === game.investigation.id) return;
     setCase(restoreInvestigation(progress[id]) || createGame(id));

@@ -39,9 +39,27 @@ export function bearingAt(sourceId, receiverId) {
     return (Math.atan2(source.x - receiver.x, receiver.y - source.y) * 180 / Math.PI + 360) % 360;
 }
 export function angleDifference(a, b) { return Math.abs(((a - b + 540) % 360) - 180); }
-export function createGame(caseId = 'relay') {
-    const investigation = byId(cases, caseId) || cases[0];
+export function caseCode(seed) { return (seed >>> 0).toString(16).padStart(8, '0').toUpperCase(); }
+export function parseCaseCode(value) { return typeof value === 'string' && /^[0-9a-f]{1,8}$/i.test(value.trim()) ? Number.parseInt(value.trim(), 16) : null; }
+function generatedInvestigation(seed) {
+    let state = seed >>> 0;
+    const random = () => ((state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296);
+    const bank = [...cases, { source: 'market', fragments: ['morning stalls', 'voices below', 'roof above the square'] }, { source: 'warehouse', fragments: ['crates in rows', 'the loading dock', 'east of the river'] }];
+    const chosen = bank[Math.floor(random() * bank.length)];
+    const frequencies = Array.from({ length: 361 }, (_, i) => Math.round((4.4 + i * .02) * 100) / 100).filter(frequency => background.every(signal => Math.abs(signal.frequency - frequency) > .55));
+    const frequency = frequencies[Math.floor(random() * frequencies.length)], type = ['caesar', 'morse', 'columns'][Math.floor(random() * 3)];
+    const cipher = type === 'caesar' ? { cipherShift: 1 + Math.floor(random() * 25) } : type === 'columns' ? { cipherType: 'columns', cipherWidth: 3 + Math.floor(random() * 5) } : { cipherType: 'morse' };
+    const noise = Object.fromEntries(receivers.map(receiver => [receiver.id, Math.floor(random() * 7) - 3]));
+    return { id: 'generated', seed: seed >>> 0, title: 'Unlisted carrier ' + caseCode(seed), frequency, source: chosen.source, fragments: [...chosen.fragments], noise, ...cipher,
+        brief: 'An unlisted carrier has appeared in the fictional city network. Receiver calibration is imperfect. Log three readings and decrypt two clues before confirming the source.' };
+}
+export function createGame(caseId = 'relay', seed = Date.now() >>> 0) {
+    const investigation = caseId === 'generated' ? generatedInvestigation(seed) : byId(cases, caseId) || cases[0];
     return { investigation, frequency: 6, receiver: 'north', antenna: 'omni', bearing: 0, observations: [], attempts: 3, state: 'investigating', score: 0, message: investigation.brief };
+}
+export function evidenceRequirements(game) { return game.investigation.id === 'generated' ? { readings: 3, decoded: 2 } : { readings: 2, decoded: 1 }; }
+export function measuredStrength(game, receiverId) {
+    return Math.max(5, Math.min(100, signalStrength(game.investigation.source, receiverId) + (game.investigation.noise?.[receiverId] || 0)));
 }
 export function setAntenna(game, mode) {
     if (!['omni', 'directional'].includes(mode) || game.state !== 'investigating') return false;
@@ -62,7 +80,7 @@ export function selectReceiver(game, receiverId) {
 export function scan(game) {
     const broadcasts = [...background, { frequency: game.investigation.frequency, source: game.investigation.source, target: true }];
     const nearest = broadcasts.sort((a, b) => Math.abs(game.frequency - a.frequency) - Math.abs(game.frequency - b.frequency))[0];
-    const delta = Math.abs(game.frequency - nearest.frequency), strength = signalStrength(nearest.source, game.receiver);
+    const delta = Math.abs(game.frequency - nearest.frequency), strength = nearest.target ? measuredStrength(game, game.receiver) : signalStrength(nearest.source, game.receiver);
     const difference = angleDifference(game.bearing, bearingAt(nearest.source, game.receiver));
     const gain = game.antenna === 'directional' ? .25 + .75 * Math.cos(difference * Math.PI / 360) ** 2 : 1;
     const quality = Math.max(0, Math.round(strength * gain * (1 - delta / .25))), locked = delta <= .035;
@@ -106,7 +124,7 @@ export function recordSignal(game) {
     if (game.observations.some(entry => entry.receiver === game.receiver)) { game.message = 'This receiver has already been logged. Switch antennas.'; return false; }
     const plain = game.investigation.fragments[game.observations.length];
     const fragment = plain ? encodeMessage(game.investigation, plain) : null;
-    game.observations.push({ receiver: game.receiver, strength: signalStrength(game.investigation.source, game.receiver), fragment, decoded: null });
+    game.observations.push({ receiver: game.receiver, strength: measuredStrength(game, game.receiver), fragment, decoded: null });
     game.message = 'Evidence logged from ' + byId(receivers, game.receiver).name + '.'; return true;
 }
 export function captureBearing(game) {
@@ -138,7 +156,8 @@ export function candidates(game) {
     }).sort((a, b) => a.error - b.error);
 }
 export function identify(game, id) {
-    if (game.state !== 'investigating' || game.observations.length < 2 || !game.observations.some(entry => entry.decoded) || !byId(landmarks, id)) return false;
+    const required = evidenceRequirements(game);
+    if (game.state !== 'investigating' || game.observations.length < required.readings || game.observations.filter(entry => entry.decoded).length < required.decoded || !byId(landmarks, id)) return false;
     if (id === game.investigation.source) {
         game.state = 'solved'; game.score = game.attempts * 100 + game.observations.length * 50 + game.observations.filter(entry => entry.decoded).length * 25 + game.observations.filter(entry => Number.isFinite(entry.bearing)).length * 20;
         game.message = 'Signal source confirmed at ' + byId(landmarks, id).name + '.'; return true;
@@ -150,17 +169,18 @@ export function identify(game, id) {
 
 export function saveInvestigation(game) {
     return {
-        version: 1, caseId: game.investigation.id, frequency: game.frequency, receiver: game.receiver, antenna: game.antenna, bearing: game.bearing,
+        version: 1, caseId: game.investigation.id, seed: game.investigation.seed ?? null, frequency: game.frequency, receiver: game.receiver, antenna: game.antenna, bearing: game.bearing,
         observations: game.observations.map(entry => ({ receiver: entry.receiver, decoded: Boolean(entry.decoded), bearing: Number.isFinite(entry.bearing) ? entry.bearing : null })),
         attempts: game.attempts, state: game.state
     };
 }
 export function restoreInvestigation(saved) {
-    if (saved?.version !== 1 || !byId(cases, saved.caseId) || !byId(receivers, saved.receiver) || !['omni', 'directional'].includes(saved.antenna)) return null;
+    if (saved?.version !== 1 || (saved.caseId !== 'generated' && !byId(cases, saved.caseId)) || !byId(receivers, saved.receiver) || !['omni', 'directional'].includes(saved.antenna)) return null;
+    if (saved.caseId === 'generated' && (!Number.isInteger(saved.seed) || saved.seed < 0 || saved.seed > 0xffffffff)) return null;
     if (!Number.isFinite(saved.frequency) || saved.frequency < 4 || saved.frequency > 12 || !Number.isInteger(saved.bearing) || saved.bearing < 0 || saved.bearing > 359) return null;
     if (!['investigating', 'solved', 'failed'].includes(saved.state) || !Number.isInteger(saved.attempts) || saved.attempts < 0 || saved.attempts > 3 || (saved.state === 'failed') !== (saved.attempts === 0)) return null;
     if (!Array.isArray(saved.observations) || saved.observations.length > receivers.length) return null;
-    const game = createGame(saved.caseId), seen = new Set();
+    const game = createGame(saved.caseId, saved.seed), seen = new Set();
     tune(game, game.investigation.frequency);
     for (const entry of saved.observations) {
         if (!byId(receivers, entry?.receiver) || seen.has(entry.receiver) || typeof entry.decoded !== 'boolean') return null;
@@ -179,7 +199,8 @@ export function restoreInvestigation(saved) {
     if (saved.state === 'solved') {
         if (!identify(game, game.investigation.source)) return null;
     } else if (saved.state === 'failed') {
-        if (game.observations.length < 2 || !game.observations.some(entry => entry.decoded)) return null;
+        const required = evidenceRequirements(game);
+        if (game.observations.length < required.readings || game.observations.filter(entry => entry.decoded).length < required.decoded) return null;
         game.state = 'failed'; game.message = 'Investigation closed. The source was ' + byId(landmarks, game.investigation.source).name + '.';
     } else game.message = 'Investigation resumed from local storage.';
     return game;

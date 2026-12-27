@@ -146,3 +146,10 @@ footer { max-width: 1480px; margin: auto; padding: 10px 28px 22px; display: flex
 #morse-grid { display: grid; grid-template-columns: repeat(5,minmax(0, 1fr)); gap: 4px; margin-top: 9px; }
 #morse-grid span { min-width: 0; padding: 3px 5px; border: 1px solid #334439; font: 11px var(--mono); color: var(--muted); white-space: nowrap; }
 @media (max-width: 480px) { #morse-grid { grid-template-columns: repeat(4,minmax(0, 1fr)); } #morse-grid span { font-size: 10px; padding: 3px; } }
+.generator-panel { display: grid; grid-template-columns: 1fr auto auto; gap: 16px; align-items: center; margin: 0 18px 16px; padding: 13px; border: 1px solid var(--border); border-left: 3px solid var(--amber); background: var(--screen); border-radius: 3px; }
+.generator-panel h3 { font: 750 21px var(--mono); color: var(--amber); letter-spacing: .07em; margin: 3px 0; }
+#code-status { letter-spacing: 0; }
+.code-controls > div { display: flex; gap: 6px; align-items: stretch; margin-top: 4px; }
+#case-code-input { min-width: 0; width: 115px; padding: 7px; border: 1px solid var(--border); border-radius: 3px; color: var(--green); background: #1d2a20; font: 700 13px var(--mono); text-transform: uppercase; }
+@media (max-width: 850px) { .generator-panel { grid-template-columns: 1fr auto; } .code-controls { grid-column: 1/-1; } }
+@media (max-width: 480px) { .generator-panel { grid-template-columns: 1fr; } .generator-panel .primary { width: 100%; } #case-code-input { flex: 1; } }
