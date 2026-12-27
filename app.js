@@ -1,10 +1,10 @@
-import { cases, receivers, landmarks, createGame, tune, selectReceiver, scan, setAntenna, rotateAntenna, captureBearing, recordSignal, decodeFragment, rotateText, candidates, identify, saveInvestigation, restoreInvestigation } from './game.js';
+import { cases, receivers, landmarks, createGame, tune, selectReceiver, scan, setAntenna, rotateAntenna, captureBearing, recordSignal, decodeFragment, decodePreview, morseCodes, candidates, identify, saveInvestigation, restoreInvestigation } from './game.js';
 
 const $ = id => document.getElementById(id);
 const svgNS = 'http://www.w3.org/2000/svg';
 const colors = ['#d6ac68', '#8cc7aa', '#a8a6d1', '#d28f76'];
 const progress = {}, records = {};
-let game = createGame(), selectedSite = null, decoderReceiver = null, rotor = 0;
+let game = createGame(), selectedSite = null, decoderReceiver = null, rotor = 0, answer = '';
 try {
     const saved = JSON.parse(localStorage.getItem('dead-air-session-v1') || '{}');
     for (const investigation of cases) {
@@ -14,7 +14,8 @@ try {
         if (Number.isInteger(best) && best > 0 && best <= 655) records[investigation.id] = best;
     }
     if (progress[saved.active]) game = restoreInvestigation(progress[saved.active]) || game;
-    if (game.observations.some(entry => entry.decoded)) rotor = game.investigation.cipherShift;
+    if (game.investigation.cipherType === 'columns') rotor = game.observations.some(entry => entry.decoded) ? game.investigation.cipherWidth : 2;
+    else if (game.observations.some(entry => entry.decoded)) rotor = game.investigation.cipherShift || 0;
 } catch {}
 function persistCase() {
     const id = game.investigation.id;
@@ -140,14 +141,24 @@ function renderDecoder() {
     }
     if (!entries.length) { const option = document.createElement('option'); option.textContent = 'No fragments received'; select.append(option); }
     if (decoderReceiver) select.value = decoderReceiver;
-    const entry = entries.find(item => item.receiver === decoderReceiver);
+    const entry = entries.find(item => item.receiver === decoderReceiver), morse = game.investigation.cipherType === 'morse', columns = game.investigation.cipherType === 'columns';
+    const inactive = !entry || Boolean(entry.decoded) || game.state !== 'investigating';
+    $('decoder-kind').textContent = morse ? 'MORSE / TRANSLATE' : columns ? 'COLUMN CIPHER / REASSEMBLE' : 'ALPHABET ROTOR / DECODE';
+    $('decoder-title').textContent = morse ? 'Morse translator' : columns ? 'Column reassembler' : 'Message decoder';
+    $('rotor-readout').hidden = morse; $('rotor-wrap').hidden = morse; $('morse-answer').hidden = !morse; $('morse-reference').hidden = !morse;
+    $('rotor-label').textContent = columns ? 'COLUMN WIDTH' : 'ROTATE ALPHABET BACK'; $('rotor-range').textContent = columns ? '2–8' : '0–25';
+    $('rotor').min = columns ? 2 : 0; $('rotor').max = columns ? 8 : 25;
+    $('rotor').setAttribute('aria-label', columns ? 'Column width' : 'Decoder rotor offset');
     $('rotor').value = rotor; $('rotor-value').textContent = String(rotor).padStart(2, '0');
     $('decoder-raw').textContent = entry?.fragment || 'WAITING FOR TRANSMISSION';
-    $('decoder-preview').textContent = entry ? entry.decoded || rotateText(entry.fragment, -rotor) : 'ROTATE TO PREVIEW';
+    $('decoder-preview').textContent = entry ? entry.decoded || decodePreview(game.investigation, entry.fragment, morse ? answer : rotor) || 'TYPE TRANSLATION' : 'WAITING FOR FRAGMENT';
     $('decoder-preview').classList.toggle('decoded', Boolean(entry?.decoded));
-    $('decode-apply').disabled = !entry || Boolean(entry.decoded) || game.state !== 'investigating';
-    $('rotor').disabled = !entry || Boolean(entry.decoded) || game.state !== 'investigating';
-    select.disabled = !entries.length;
+    const input = $('morse-input'); if (input.value !== (entry?.decoded || answer)) input.value = entry?.decoded || answer;
+    $('decoder-instruction').textContent = morse ? 'Use the reference to translate dots and dashes. A slash marks a new word.' : columns ? 'Change the number of columns to reassemble the scrambled phrase. Dots represent spaces.' : 'Rotate the alphabet until the preview becomes a readable phrase.';
+    const grid = $('morse-grid');
+    if (!grid.childElementCount) for (const [index, code] of morseCodes.entries()) { const cell = document.createElement('span'); cell.textContent = String.fromCharCode(65 + index) + ' ' + code; grid.append(cell); }
+    $('decode-apply').disabled = inactive || (morse && !answer.trim());
+    $('rotor').disabled = inactive; input.disabled = inactive; select.disabled = !entries.length;
 }
 function renderEvidence() {
     const fragments = $('fragments'); fragments.replaceChildren();
@@ -192,7 +203,9 @@ function render() {
     persistCase(); renderRadio(); renderMap(); renderEvidence(); renderArchive();
 }
 function setCase(next) {
-    game = next; selectedSite = null; decoderReceiver = null; rotor = game.observations.some(entry => entry.decoded) ? game.investigation.cipherShift : 0;
+    game = next; selectedSite = null; decoderReceiver = null; answer = '';
+    const discovered = game.observations.some(entry => entry.decoded);
+    rotor = game.investigation.cipherType === 'columns' ? discovered ? game.investigation.cipherWidth : 2 : discovered ? game.investigation.cipherShift || 0 : 0;
     renderSpectrum(); render();
 }
 function resetCase(id = game.investigation.id) { setCase(createGame(id)); }
@@ -203,12 +216,13 @@ function chooseCase(id) {
 $('case-select').addEventListener('change', event => chooseCase(event.target.value));
 $('reset-case').addEventListener('click', () => resetCase());
 $('record').addEventListener('click', () => {
-    if (recordSignal(game) && game.observations.at(-1).fragment) decoderReceiver = game.receiver;
+    if (recordSignal(game) && game.observations.at(-1).fragment) { decoderReceiver = game.receiver; answer = ''; }
     render();
 });
-$('decoder-select').addEventListener('change', event => { decoderReceiver = event.target.value; renderDecoder(); });
+$('decoder-select').addEventListener('change', event => { decoderReceiver = event.target.value; answer = ''; renderDecoder(); });
 $('rotor').addEventListener('input', event => { rotor = Number(event.target.value); renderDecoder(); });
-$('decode-apply').addEventListener('click', () => { decodeFragment(game, decoderReceiver, rotor); render(); });
+$('morse-input').addEventListener('input', event => { answer = event.target.value; renderDecoder(); });
+$('decode-apply').addEventListener('click', () => { decodeFragment(game, decoderReceiver, game.investigation.cipherType === 'morse' ? answer : rotor); render(); });
 $('decode-jump').addEventListener('click', () => { $('decoder-panel').scrollIntoView({ behavior: 'smooth', block: 'center' }); });
 $('confirm-source').addEventListener('click', () => { identify(game, selectedSite); render(); });
 $('tuning').addEventListener('input', event => changeFrequency(Number(event.target.value)));

@@ -140,3 +140,9 @@ footer { max-width: 1480px; margin: auto; padding: 10px 28px 22px; display: flex
 .archive-row b { color: var(--green); font: 700 11px var(--mono); white-space: nowrap; }
 @media (max-width: 850px) { .archive-list { grid-template-columns: 1fr; } }
 @media (max-width: 480px) { .archive-status { flex-direction: column; align-items: flex-end; gap: 3px; } }
+#morse-input { display: block; width: 100%; padding: 9px; margin: 5px 0 9px; background: #1d2a20; border: 1px solid var(--border); border-radius: 3px; color: var(--green); font: 13px var(--mono); text-transform: uppercase; }
+#morse-reference { margin: 8px 0; border: 1px solid var(--border); padding: 8px; }
+#morse-reference summary { cursor: pointer; font: 10px var(--mono); color: var(--amber); }
+#morse-grid { display: grid; grid-template-columns: repeat(5,minmax(0, 1fr)); gap: 4px; margin-top: 9px; }
+#morse-grid span { min-width: 0; padding: 3px 5px; border: 1px solid #334439; font: 11px var(--mono); color: var(--muted); white-space: nowrap; }
+@media (max-width: 480px) { #morse-grid { grid-template-columns: repeat(4,minmax(0, 1fr)); } #morse-grid span { font-size: 10px; padding: 3px; } }

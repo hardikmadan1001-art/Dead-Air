@@ -17,7 +17,10 @@ export const landmarks = [
 export const cases = [
     { id: 'relay', title: 'The missing relay', frequency: 7.36, source: 'tower', cipherShift: 3, brief: 'A maintenance transmitter reappeared after weeks of silence. Find where the signal is coming from.', fragments: ['above the street', 'round silhouette', 'listen for the water'] },
     { id: 'midnight', title: 'The midnight broadcast', frequency: 9.18, source: 'cinema', cipherShift: 7, brief: 'A repeated message has interrupted the local receiver network. Identify the old broadcasting site.', fragments: ['the last show ended', 'rows stand empty', 'the silver screen remains'] },
-    { id: 'horizon', title: 'Beyond the horizon', frequency: 5.82, source: 'observatory', cipherShift: 11, brief: 'A weather monitoring station is receiving an unexplained coded carrier. Locate its transmitter.', fragments: ['turn the dome', 'beyond the clouds', 'follow the stars'] }
+    { id: 'horizon', title: 'Beyond the horizon', frequency: 5.82, source: 'observatory', cipherShift: 11, brief: 'A weather monitoring station is receiving an unexplained coded carrier. Locate its transmitter.', fragments: ['turn the dome', 'beyond the clouds', 'follow the stars'] },
+    { id: 'fog', title: 'The fog signal', frequency: 6.48, source: 'beacon', cipherType: 'morse', brief: 'A narrow carrier sends bursts of dots and dashes whenever the harbor lights flicker. Decode the message and trace its origin.', fragments: ['salt on lens', 'light turns', 'watch the tide'] },
+    { id: 'dispatch', title: 'Platform zero', frequency: 11.22, source: 'depot', cipherType: 'columns', cipherWidth: 4, brief: 'A railway service channel is broadcasting scrambled groups of letters. Reassemble the columns and find the source.', fragments: ['steel footsteps', 'the final platform', 'red signal'] },
+    { id: 'archive', title: 'The lost catalogue', frequency: 8.02, source: 'archive', cipherType: 'columns', cipherWidth: 5, brief: 'An unidentified carrier is repeating a catalogue of lost places. Recover the message from a broken column cipher.', fragments: ['shelves of silence', 'paper remembers', 'the oldest record'] }
 ];
 const background = [
     { frequency: 4.76, source: 'depot', message: 'Transit maintenance loop — no new reports.' },
@@ -68,12 +71,41 @@ export function scan(game) {
 export function rotateText(text, shift) {
     return text.toUpperCase().replace(/[A-Z]/g, letter => String.fromCharCode(65 + ((letter.charCodeAt(0) - 65 + shift) % 26 + 26) % 26));
 }
+export const morseCodes = ['.-', '-...', '-.-.', '-..', '.', '..-.', '--.', '....', '..', '.---', '-.-', '.-..', '--', '-.', '---', '.--.', '--.-', '.-.', '...', '-', '..-', '...-', '.--', '-..-', '-.--', '--..'];
+const normalize = text => String(text).trim().replace(/\s+/g, ' ').toUpperCase();
+export function encodeMessage(investigation, text) {
+    const plain = normalize(text);
+    if (investigation.cipherType === 'morse') return plain.split(' ').map(word => [...word].map(letter => morseCodes[letter.charCodeAt(0) - 65]).join(' ')).join(' / ');
+    if (investigation.cipherType === 'columns') {
+        const letters = plain.replaceAll(' ', '·'), width = investigation.cipherWidth;
+        let encoded = '';
+        for (let column = 0; column < width; column++) for (let index = column; index < letters.length; index += width) encoded += letters[index];
+        return encoded;
+    }
+    return rotateText(plain, investigation.cipherShift);
+}
+export function decodePreview(investigation, fragment, key) {
+    if (!fragment) return '';
+    if (investigation.cipherType === 'morse') return typeof key === 'string' ? normalize(key) : '';
+    if (!Number.isInteger(key)) return '';
+    if (investigation.cipherType === 'columns') {
+        if (key < 2 || key > 8) return '';
+        const rows = Math.floor(fragment.length / key), extra = fragment.length % key, result = [];
+        let offset = 0;
+        for (let column = 0; column < key; column++) {
+            const length = rows + (column < extra ? 1 : 0);
+            for (let row = 0; row < length; row++) result[row * key + column] = fragment[offset++];
+        }
+        return result.join('').replaceAll('·', ' ');
+    }
+    return key >= 0 && key <= 25 ? rotateText(fragment, -key) : '';
+}
 export function recordSignal(game) {
     const signal = scan(game);
     if (game.state !== 'investigating' || !signal.locked || !signal.target) { game.message = 'Tune to the unknown carrier before logging evidence.'; return false; }
     if (game.observations.some(entry => entry.receiver === game.receiver)) { game.message = 'This receiver has already been logged. Switch antennas.'; return false; }
     const plain = game.investigation.fragments[game.observations.length];
-    const fragment = plain ? rotateText(plain, game.investigation.cipherShift) : null;
+    const fragment = plain ? encodeMessage(game.investigation, plain) : null;
     game.observations.push({ receiver: game.receiver, strength: signalStrength(game.investigation.source, game.receiver), fragment, decoded: null });
     game.message = 'Evidence logged from ' + byId(receivers, game.receiver).name + '.'; return true;
 }
@@ -84,11 +116,16 @@ export function captureBearing(game) {
     game.message = 'Bearing recorded: ' + String(game.bearing).padStart(3, '0') + '° at ' + byId(receivers, game.receiver).name + '.';
     return true;
 }
-export function decodeFragment(game, receiverId, shift) {
+export function decodeFragment(game, receiverId, key) {
     const entry = game.observations.find(item => item.receiver === receiverId);
-    if (!entry?.fragment || entry.decoded || game.state !== 'investigating' || !Number.isInteger(shift) || shift < 0 || shift > 25) return false;
-    if (shift !== game.investigation.cipherShift) { game.message = 'That rotor offset does not produce a readable message.'; return false; }
-    entry.decoded = rotateText(entry.fragment, -shift);
+    if (!entry?.fragment || entry.decoded || game.state !== 'investigating') return false;
+    const preview = decodePreview(game.investigation, entry.fragment, key);
+    const expected = normalize(game.investigation.fragments[game.observations.indexOf(entry)]);
+    if (preview !== expected) {
+        game.message = game.investigation.cipherType === 'morse' ? 'The translation does not match the intercepted code.' : game.investigation.cipherType === 'columns' ? 'Try a different column width.' : 'That rotor offset does not produce a readable message.';
+        return false;
+    }
+    entry.decoded = preview;
     game.message = 'Fragment decrypted. Add it to your investigation.'; return true;
 }
 export function candidates(game) {
@@ -130,7 +167,8 @@ export function restoreInvestigation(saved) {
         if (entry.bearing !== null && (!Number.isInteger(entry.bearing) || entry.bearing < 0 || entry.bearing > 359)) return null;
         seen.add(entry.receiver); selectReceiver(game, entry.receiver);
         if (!recordSignal(game)) return null;
-        if (entry.decoded && !decodeFragment(game, entry.receiver, game.investigation.cipherShift)) return null;
+        const key = game.investigation.cipherType === 'morse' ? game.investigation.fragments[game.observations.length - 1] : game.investigation.cipherType === 'columns' ? game.investigation.cipherWidth : game.investigation.cipherShift;
+        if (entry.decoded && !decodeFragment(game, entry.receiver, key)) return null;
         if (entry.bearing !== null) {
             setAntenna(game, 'directional'); rotateAntenna(game, entry.bearing);
             if (!captureBearing(game)) return null;

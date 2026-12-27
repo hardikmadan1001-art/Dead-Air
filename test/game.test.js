@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, tune, selectReceiver, scan, recordSignal, decodeFragment, rotateText, candidates, identify, signalStrength, bearingAt, angleDifference, setAntenna, rotateAntenna, captureBearing, saveInvestigation, restoreInvestigation, cases, receivers } from '../game.js';
+import { createGame, tune, selectReceiver, scan, recordSignal, decodeFragment, rotateText, encodeMessage, decodePreview, candidates, identify, signalStrength, bearingAt, angleDifference, setAntenna, rotateAntenna, captureBearing, saveInvestigation, restoreInvestigation, cases, receivers } from '../game.js';
 
 test('the receiver clamps tuning to its fictional frequency band', () => {
     const game = createGame();
@@ -35,7 +35,10 @@ test('every case is solvable by recording and decoding evidence from different a
         for (const receiver of receivers.slice(0, 3)) { assert.ok(selectReceiver(game, receiver.id)); assert.ok(recordSignal(game)); }
         assert.equal(candidates(game)[0].id, investigation.source);
         assert.equal(identify(game, investigation.source), false);
-        for (const receiver of receivers.slice(0, 3)) assert.ok(decodeFragment(game, receiver.id, investigation.cipherShift));
+        for (const [index, receiver] of receivers.slice(0, 3).entries()) {
+            const key = investigation.cipherType === 'morse' ? investigation.fragments[index] : investigation.cipherType === 'columns' ? investigation.cipherWidth : investigation.cipherShift;
+            assert.ok(decodeFragment(game, receiver.id, key));
+        }
         assert.ok(identify(game, investigation.source)); assert.equal(game.state, 'solved'); assert.equal(game.score, 525);
     }
 });
@@ -103,4 +106,25 @@ test('malformed receiver and bearing data cannot introduce invalid evidence', ()
     assert.equal(restoreInvestigation({ ...snapshot, observations: [snapshot.observations[0], snapshot.observations[0]] }), null);
     assert.equal(restoreInvestigation({ ...snapshot, observations: [{ receiver: 'north', decoded: false, bearing: 300 }] }), null);
     assert.equal(restoreInvestigation({ ...snapshot, attempts: 5 }), null);
+});
+
+test('Morse fragments require an actual decoded phrase', () => {
+    const game = createGame('fog'); tune(game, 6.48); recordSignal(game);
+    assert.equal(encodeMessage(game.investigation, 'SOS'), '... --- ...');
+    assert.match(game.observations[0].fragment, /^[-./ ]+$/);
+    assert.equal(decodeFragment(game, 'north', 'wrong phrase'), false);
+    assert.ok(decodeFragment(game, 'north', '  salt on lens '));
+    assert.equal(game.observations[0].decoded, 'SALT ON LENS');
+    assert.equal(restoreInvestigation(saveInvestigation(game)).observations[0].decoded, 'SALT ON LENS');
+});
+
+test('column transposition reconstructs uneven columns and validates the chosen width', () => {
+    const game = createGame('dispatch'), text = 'steel footsteps', encoded = encodeMessage(game.investigation, text);
+    assert.notEqual(encoded, text.toUpperCase());
+    assert.equal(decodePreview(game.investigation, encoded, 4), 'STEEL FOOTSTEPS');
+    assert.notEqual(decodePreview(game.investigation, encoded, 3), 'STEEL FOOTSTEPS');
+    tune(game, 11.22); recordSignal(game);
+    assert.equal(decodeFragment(game, 'north', 3), false);
+    assert.ok(decodeFragment(game, 'north', 4));
+    assert.equal(restoreInvestigation(saveInvestigation(game)).observations[0].decoded, 'STEEL FOOTSTEPS');
 });
